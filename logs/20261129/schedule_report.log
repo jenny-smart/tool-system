@@ -1,0 +1,114 @@
+開始執行：排班統計表
+⚠️ 一鍵日排程 secrets TOML 注入失敗：No secrets found. Valid paths for a secrets.toml file or secret directories are: /home/runner/.streamlit/secrets.toml, /home/runner/work/tool-system/tool-system/.streamlit/secrets.toml
+⚠️ 一鍵日排程 secrets env 注入失敗：No secrets found. Valid paths for a secrets.toml file or secret directories are: /home/runner/.streamlit/secrets.toml, /home/runner/work/tool-system/tool-system/.streamlit/secrets.toml
+OAuth env ready = True
+OAuth bootstrap forced = True
+Command: Python bootstrap -> /home/runner/work/tool-system/tool-system/tools/scheduled_daily/schedule_report.py
+[2026-11-29 01:01:36] ====================================================
+[2026-11-29 01:01:36] schedule_report.py 開始執行
+[2026-11-29 01:01:36] GITHUB_ACTIONS = true
+[2026-11-29 01:01:36] PWD = /home/runner/work/tool-system/tool-system
+[2026-11-29 01:01:36] LOCAL_OUTPUT_DIR = /Users/jenny/Library/CloudStorage/GoogleDrive-jenny@lemonclean.com.tw/.shortcut-targets-by-id/1zbu45AG1adMzz24HPdi_tLfh2Tncw_Br/排班統計表
+[2026-11-29 01:01:36] LOCAL_OUTPUT_DIR exists = False
+[2026-11-29 01:01:36] can_use_local_output_dir = False
+[2026-11-29 01:01:36] root folder_id = 11O6eKHQ1e3Irqps7Kq1XJOSVVge3pCAc
+[2026-11-29 01:01:36] ====================================================
+[2026-11-29 01:01:36] Google Drive 初始化成功
+[2026-11-29 01:01:36] 📁 使用既有資料夾：排班統計表
+[2026-11-29 01:01:36] schedule_months = ['2026-11', '2026-12', '2027-01', '2027-02']
+[2026-11-29 01:01:36] 排班統計表 folder_id = 18XDXdrCSsLYwSzz1Da9pQh-jGm2h2Ed8
+[2026-11-29 01:01:36] 帳號數量 = 2
+[2026-11-29 01:01:36] 
+[2026-11-29 01:01:36] === 開始處理 台北 ===
+[2026-11-29 01:01:36] 開始登入：jenny@lemonclean.com.tw
+[2026-11-29 01:01:38] 登入成功：jenny@lemonclean.com.tw
+[2026-11-29 01:01:38] 開始下載：month=2026-11 / filename=20261129排班統計表-台北.xlsx
+[2026-11-29 01:01:39] ✅ 已下載到暫存：/tmp/tmpjozw7cpz/20261129排班統計表-台北.xlsx
+[2026-11-29 01:01:39] 📦 檔案大小：18432 bytes
+[2026-11-29 01:01:39] 📂 暫存目錄存在：True
+[2026-11-29 01:01:39] 📄 暫存檔案存在：True
+[2026-11-29 01:01:39] 目前不是 Jenny 本機環境，略過本機存檔
+[2026-11-29 01:01:39] Google Drive 初始化成功
+[2026-11-29 01:01:39] 準備上傳到 Google Drive：20261129排班統計表-台北.xlsx
+[2026-11-29 01:01:41] ☁️ 已上傳新檔：20261129排班統計表-台北.xlsx (file_id=1Vm0PGjOVqkG58CWCr5R3Ky6hGrUt7OCo) https://docs.google.com/spreadsheets/d/1Vm0PGjOVqkG58CWCr5R3Ky6hGrUt7OCo/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+[2026-11-29 01:01:41] ✅ 完成處理：20261129排班統計表-台北.xlsx
+[2026-11-29 01:01:41] 開始下載：month=2026-12 / filename=20261229排班統計表-台北.xlsx
+[2026-11-29 01:01:42] ✅ 已下載到暫存：/tmp/tmpvrex4w00/20261229排班統計表-台北.xlsx
+[2026-11-29 01:01:42] 📦 檔案大小：15872 bytes
+[2026-11-29 01:01:42] 📂 暫存目錄存在：True
+[2026-11-29 01:01:42] 📄 暫存檔案存在：True
+[2026-11-29 01:01:42] 目前不是 Jenny 本機環境，略過本機存檔
+[2026-11-29 01:01:42] Google Drive 初始化成功
+[2026-11-29 01:01:42] 準備上傳到 Google Drive：20261229排班統計表-台北.xlsx
+[2026-11-29 01:01:43] ☁️ 已上傳新檔：20261229排班統計表-台北.xlsx (file_id=1tEd-WGqZdy3m76JLL_Emdw70KW2Bxiwe) https://docs.google.com/spreadsheets/d/1tEd-WGqZdy3m76JLL_Emdw70KW2Bxiwe/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+[2026-11-29 01:01:43] ✅ 完成處理：20261229排班統計表-台北.xlsx
+[2026-11-29 01:01:43] 開始下載：month=2027-01 / filename=20270129排班統計表-台北.xlsx
+[2026-11-29 01:01:44] ✅ 已下載到暫存：/tmp/tmpu9lmx0qf/20270129排班統計表-台北.xlsx
+[2026-11-29 01:01:44] 📦 檔案大小：11776 bytes
+[2026-11-29 01:01:44] 📂 暫存目錄存在：True
+[2026-11-29 01:01:44] 📄 暫存檔案存在：True
+[2026-11-29 01:01:44] 目前不是 Jenny 本機環境，略過本機存檔
+[2026-11-29 01:01:44] Google Drive 初始化成功
+[2026-11-29 01:01:44] 準備上傳到 Google Drive：20270129排班統計表-台北.xlsx
+[2026-11-29 01:01:46] ☁️ 已上傳新檔：20270129排班統計表-台北.xlsx (file_id=1TpzlrdIYWestOSycR5p26KuMzEdUcf3x) https://docs.google.com/spreadsheets/d/1TpzlrdIYWestOSycR5p26KuMzEdUcf3x/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+[2026-11-29 01:01:46] ✅ 完成處理：20270129排班統計表-台北.xlsx
+[2026-11-29 01:01:46] 開始下載：month=2027-02 / filename=20270229排班統計表-台北.xlsx
+[2026-11-29 01:01:46] ✅ 已下載到暫存：/tmp/tmp3q1rp35_/20270229排班統計表-台北.xlsx
+[2026-11-29 01:01:46] 📦 檔案大小：11264 bytes
+[2026-11-29 01:01:46] 📂 暫存目錄存在：True
+[2026-11-29 01:01:46] 📄 暫存檔案存在：True
+[2026-11-29 01:01:46] 目前不是 Jenny 本機環境，略過本機存檔
+[2026-11-29 01:01:46] Google Drive 初始化成功
+[2026-11-29 01:01:46] 準備上傳到 Google Drive：20270229排班統計表-台北.xlsx
+[2026-11-29 01:01:48] ☁️ 已上傳新檔：20270229排班統計表-台北.xlsx (file_id=1L0PJixunBc0YqJxciMjFBzX-CIGenUgC) https://docs.google.com/spreadsheets/d/1L0PJixunBc0YqJxciMjFBzX-CIGenUgC/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+[2026-11-29 01:01:48] ✅ 完成處理：20270229排班統計表-台北.xlsx
+[2026-11-29 01:01:48] ✅ 台北 全部完成
+[2026-11-29 01:01:48] 
+[2026-11-29 01:01:48] === 開始處理 台中 ===
+[2026-11-29 01:01:48] 開始登入：jenny.tc@lemonclean.com.tw
+[2026-11-29 01:01:49] 登入成功：jenny.tc@lemonclean.com.tw
+[2026-11-29 01:01:49] 開始下載：month=2026-11 / filename=20261129排班統計表-台中.xlsx
+[2026-11-29 01:01:50] ✅ 已下載到暫存：/tmp/tmph8qzezrd/20261129排班統計表-台中.xlsx
+[2026-11-29 01:01:50] 📦 檔案大小：7168 bytes
+[2026-11-29 01:01:50] 📂 暫存目錄存在：True
+[2026-11-29 01:01:50] 📄 暫存檔案存在：True
+[2026-11-29 01:01:50] 目前不是 Jenny 本機環境，略過本機存檔
+[2026-11-29 01:01:50] Google Drive 初始化成功
+[2026-11-29 01:01:50] 準備上傳到 Google Drive：20261129排班統計表-台中.xlsx
+[2026-11-29 01:01:51] ☁️ 已上傳新檔：20261129排班統計表-台中.xlsx (file_id=1653ZZyCscyrzshre4MHH2i_hSdSi1R4h) https://docs.google.com/spreadsheets/d/1653ZZyCscyrzshre4MHH2i_hSdSi1R4h/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+[2026-11-29 01:01:51] ✅ 完成處理：20261129排班統計表-台中.xlsx
+[2026-11-29 01:01:51] 開始下載：month=2026-12 / filename=20261229排班統計表-台中.xlsx
+[2026-11-29 01:01:51] ✅ 已下載到暫存：/tmp/tmpi6bnxrpm/20261229排班統計表-台中.xlsx
+[2026-11-29 01:01:51] 📦 檔案大小：6144 bytes
+[2026-11-29 01:01:51] 📂 暫存目錄存在：True
+[2026-11-29 01:01:51] 📄 暫存檔案存在：True
+[2026-11-29 01:01:51] 目前不是 Jenny 本機環境，略過本機存檔
+[2026-11-29 01:01:51] Google Drive 初始化成功
+[2026-11-29 01:01:51] 準備上傳到 Google Drive：20261229排班統計表-台中.xlsx
+[2026-11-29 01:01:53] ☁️ 已上傳新檔：20261229排班統計表-台中.xlsx (file_id=1gNYiCPxVkmC826WJUCLgVekym1ozYYhR) https://docs.google.com/spreadsheets/d/1gNYiCPxVkmC826WJUCLgVekym1ozYYhR/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+[2026-11-29 01:01:53] ✅ 完成處理：20261229排班統計表-台中.xlsx
+[2026-11-29 01:01:53] 開始下載：month=2027-01 / filename=20270129排班統計表-台中.xlsx
+[2026-11-29 01:01:53] ✅ 已下載到暫存：/tmp/tmpdw1wpgo1/20270129排班統計表-台中.xlsx
+[2026-11-29 01:01:53] 📦 檔案大小：6144 bytes
+[2026-11-29 01:01:53] 📂 暫存目錄存在：True
+[2026-11-29 01:01:53] 📄 暫存檔案存在：True
+[2026-11-29 01:01:53] 目前不是 Jenny 本機環境，略過本機存檔
+[2026-11-29 01:01:53] Google Drive 初始化成功
+[2026-11-29 01:01:53] 準備上傳到 Google Drive：20270129排班統計表-台中.xlsx
+[2026-11-29 01:01:55] ☁️ 已上傳新檔：20270129排班統計表-台中.xlsx (file_id=10xaFNszuF7yRk6Xcw2L0s8P0n3_FoqDq) https://docs.google.com/spreadsheets/d/10xaFNszuF7yRk6Xcw2L0s8P0n3_FoqDq/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+[2026-11-29 01:01:55] ✅ 完成處理：20270129排班統計表-台中.xlsx
+[2026-11-29 01:01:55] 開始下載：month=2027-02 / filename=20270229排班統計表-台中.xlsx
+[2026-11-29 01:01:55] ✅ 已下載到暫存：/tmp/tmp_489nkg1/20270229排班統計表-台中.xlsx
+[2026-11-29 01:01:55] 📦 檔案大小：5632 bytes
+[2026-11-29 01:01:55] 📂 暫存目錄存在：True
+[2026-11-29 01:01:55] 📄 暫存檔案存在：True
+[2026-11-29 01:01:55] 目前不是 Jenny 本機環境，略過本機存檔
+[2026-11-29 01:01:55] Google Drive 初始化成功
+[2026-11-29 01:01:55] 準備上傳到 Google Drive：20270229排班統計表-台中.xlsx
+[2026-11-29 01:01:56] ☁️ 已上傳新檔：20270229排班統計表-台中.xlsx (file_id=1i2uUjOPliHdcPbN8NUsvpGpNn_3lLuue) https://docs.google.com/spreadsheets/d/1i2uUjOPliHdcPbN8NUsvpGpNn_3lLuue/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+[2026-11-29 01:01:56] ✅ 完成處理：20270229排班統計表-台中.xlsx
+[2026-11-29 01:01:56] ✅ 台中 全部完成
+[2026-11-29 01:01:56] 🎉 schedule_report.py 全部完成
+
+完成執行：排班統計表
+scheduled_daily scheduler 全部完成
