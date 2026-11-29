@@ -1,5 +1,5 @@
 from tools.annual_rollover.payroll_rollover import (
-    Cell, Grid, bump_year_title, carry_formula, december_roster, grant_formula, leave_names,
+    access_formula, Cell, latest_month_only, PAYROLL_FILES, Grid, bump_year_title, carry_formula, december_roster, grant_formula, leave_names,
     plan_summary, read_layout, retarget_importrange, set_anchor, shift_refs,
 )
 
@@ -120,3 +120,13 @@ def test_mirror_and_titles():
     assert bump_year_title("2026薪資總表") == "2027薪資總表"
     assert bump_year_title("2025勞健保勞退") == "2026勞健保勞退"
     assert bump_year_title("假單統計") == "假單統計"
+
+
+def test_access_prompt_cell_not_wrapped():
+    assert access_formula("OLD") == '=IMPORTRANGE("OLD","假單統計!AV1")'
+
+
+def test_roster_keeps_latest_month_and_file_list():
+    assert latest_month_only(["mail", "202610", "202612", "202611", "說明"]) == ["202610", "202611"]
+    names = [p for _, _, p, _ in PAYROLL_FILES]
+    assert "{y}元大帳戶-台北" in names and "{y}元大帳戶-桃園" in names and "{y}內勤薪資名冊" in names

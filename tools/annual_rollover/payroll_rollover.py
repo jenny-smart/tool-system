@@ -41,11 +41,17 @@ LEAVE_SHEET = "假單統計"
 EMPLOYEE_SHEET = "員工個資"
 
 # 新年度檔案：(地區, 前一年度所在子資料夾, 檔名樣板, 種類)；鏡像檔要在主檔之後
+# 子資料夾空白＝直接放在 YYYY薪資 底下；地區「共用」＝不論選哪一區都會生成
 PAYROLL_FILES = [
     ("台北", "台北", "{y}台北薪資單總表", "source"),
     ("桃園", "桃園", "{y}桃園薪資", "source"),
     ("桃園", "台北", "{y}桃園薪資單總表", "mirror"),
+    ("台北", "台北", "{y}元大帳戶-台北", "copy"),     # 內勤元大帳戶每次執行會清 A3:E 重寫，照抄即可
+    ("桃園", "台北", "{y}元大帳戶-桃園", "copy"),
+    ("共用", "", "{y}內勤薪資名冊", "roster"),        # 只留 mail 等分頁＋最近一個月 YYYYMM 分頁
 ]
+SHARED_AREA = "共用"
+_MONTH_TAB = re.compile(r"^\d{6}$")
 MIRROR_SOURCE = {"{y}桃園薪資單總表": "{y}桃園薪資"}
 
 # 假單統計 L 欄排除的人（仍留在薪資總表／員工個資）
@@ -504,11 +510,24 @@ def carry_formula(prev_file_id: str, row: int) -> str:
             f"{CARRY_INDEX},FALSE),0))")
 
 
+ACCESS_CELL = "AR1"
+
+
+def access_formula(prev_file_id: str) -> str:
+    return f'=IMPORTRANGE("{prev_file_id}","假單統計!AV1")'
+
+
 def grant_formula(row: int) -> str:
     """新年度 AB：週年月份加當年度特休時數，新人滿 6 個月那個月起加 24（手動加給不帶）。"""
     return (f'=IF(TEXT(AB$1,"yyyy/mm")>=AI{row},AK{row},0)'
             f'+IF(AND(YEAR(EDATE($AF{row},6))=VALUE($AH$1),'
             f'TEXT(AB$1,"yyyy/mm")>=TEXT(EDATE($AF{row},6),"yyyy/mm")),24,0)')
+
+
+def latest_month_only(titles: List[str]) -> List[str]:
+    """回傳要刪掉的月份分頁（YYYYMM），只留最新一個。"""
+    months = sorted(t for t in titles if _MONTH_TAB.fullmatch(t))
+    return months[:-1]
 
 
 def bump_year_title(title: str) -> str:
@@ -553,17 +572,21 @@ class PayrollRollover:
         old_subs = {f["name"]: f for f in self.r.children(old_year["id"]) if f["mimeType"].endswith("folder")}
         new_ids: Dict[str, Tuple[str, str]] = {}   # 新年度檔名樣板 → (舊 ID, 新 ID)
         for area, folder, pattern, kind in PAYROLL_FILES:
-            if area not in areas:
+            if area not in areas and area != SHARED_AREA:
                 continue
             old_name, new_name = pattern.format(y=self.prev), pattern.format(y=self.new)
-            old_sub = old_subs.get(folder)
+            old_sub = old_subs.get(folder) if folder else old_year
             source = next((f for f in self.r.children(old_sub["id"]) if f["name"] == old_name), None) if old_sub else None
             if not source:
-                self.log(f"  ⚠ 找不到 {folder}/{old_name}")
+                self.log(f"  ⚠ 找不到 {folder or old_year['name']}/{old_name}")
                 records.append({"kind": "檔案", "old_name": old_name, "old_id": "", "new_name": "找不到來源", "new_id": ""})
                 continue
-            target = (self.r.ensure_folder(new_year["id"], folder)
-                      if not str(new_year["id"]).startswith("(dry-run") else {"id": f"(dry-run:{folder})"})
+            if not folder:
+                target = new_year
+            elif str(new_year["id"]).startswith("(dry-run"):
+                target = {"id": f"(dry-run:{folder})"}
+            else:
+                target = self.r.ensure_folder(new_year["id"], folder)
             copied, created = self.r.ensure_copy(source, target["id"], new_name)
             new_ids[pattern] = (source["id"], copied["id"])
             records.append({"kind": "檔案", "old_name": source["name"], "old_id": source["id"],
@@ -577,6 +600,10 @@ class PayrollRollover:
             try:
                 if kind == "source":
                     self.process_source(copied["id"], source["id"], area)
+                elif kind == "copy":
+                    pass
+                elif kind == "roster":
+                    self.process_roster(copied["id"])
                 else:
                     src_pattern = MIRROR_SOURCE[pattern]
                     old_src, new_src = new_ids.get(src_pattern, ("", ""))
@@ -724,11 +751,14 @@ class PayrollRollover:
                                                        for r in range(2, last + 1)]},
             {"range": f"'{LEAVE_SHEET}'!AA1", "values": [[f"{self.prev}特休"]]},
             {"range": f"'{LEAVE_SHEET}'!AH1", "values": [[self.new]]},
+            # AA 的 IMPORTRANGE 包在 IFERROR 裡，沒允許存取時只會顯示 0、看不到按鈕；
+            # 另放一格不包的，點這格就會出現「允許存取」
+            {"range": f"'{LEAVE_SHEET}'!{ACCESS_CELL}", "values": [[access_formula(prev_file_id)]]},
         ]
         self._values(file_id, data)
         skipped = [r.name for r in roster if r.name not in names]
         self.log(f"  {LEAVE_SHEET}：清空 A2:G；L 欄 {n} 人" + (f"（不含 {'、'.join(skipped)}）" if skipped else "")
-                 + f"；AA 抓 {self.prev} 檔 AV 結轉")
+                 + f"；AA 抓 {self.prev} 檔 AV 結轉（請點 {LEAVE_SHEET}!{ACCESS_CELL} 按「允許存取」）")
 
     def process_employees(self, file_id: str, props: Optional[Dict[str, Any]], roster: List[MonthRow]) -> None:
         if not props:
@@ -744,6 +774,16 @@ class PayrollRollover:
         self._batch(file_id, reqs)
         if drop:
             self.log(f"  {EMPLOYEE_SHEET}：移除不在 {self.prev}.12 名單的 {len(drop)} 人")
+
+    # ---------- 內勤薪資名冊 ----------
+    def process_roster(self, file_id: str) -> None:
+        """只留最近一個月的 YYYYMM 分頁（下個月執行通知信時會複製它），其他分頁照留。"""
+        meta = self._meta(file_id)
+        drop = latest_month_only(list(meta))
+        self._batch(file_id, [{"deleteSheet": {"sheetId": meta[t]["sheetId"]}} for t in drop])
+        if drop:
+            kept = max(t for t in meta if _MONTH_TAB.fullmatch(t))
+            self.log(f"  內勤薪資名冊：刪除 {len(drop)} 個舊月份分頁，留 {kept}")
 
     # ---------- 鏡像檔 ----------
     def process_mirror(self, file_id: str, old_source_id: str, new_source_id: str) -> None:
