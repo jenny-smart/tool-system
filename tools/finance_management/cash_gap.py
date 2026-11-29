@@ -10,7 +10,10 @@
 
 各項目：
   富邦餘額／元大餘額＝各自報表當月最後一筆（帳務日 <= 當月最後一天）的餘額欄
-  內勤薪資＝富邦更新 L欄 或 元大更新 M欄，文字包含「{年月}-內勤薪資」的列，
+  內勤薪資＝config/cash_gap_salary.yaml 有列的地區（台北／桃園／台中／新竹）：
+        「YYYY地區薪資單總表》YYYY薪資總表」A欄＝YYYY.MM、D欄在名單內的列加總 AR欄
+        （名單空白＝0；該月還沒資料就先用 2026.12 的列）；
+        其他地區：富邦更新 L欄 或 元大更新 M欄，文字包含「{年月}-內勤薪資」的列，
         兩邊分別加總金額欄後相加
   專員承攬費＝富邦更新 L欄 或 元大更新 M欄，文字同時包含「{年月}」與
         「專員承攬費-2」（不要求相鄰）的列，兩邊分別加總金額欄後相加。
@@ -248,6 +251,14 @@ def internal_staff_salary(
     return _dual_source_label_sum([fragment], fubon_values, yuanta_values)
 
 
+def _staff_salary(area: str, as_of: date, bank_label_total) -> float:
+    """config/cash_gap_salary.yaml 有列的地區用薪資總表名單加總；沒列的維持富邦／元大標籤算法。"""
+    from tools.finance_management.cash_gap_salary import configured_staff_salary
+
+    total = configured_staff_salary(area, as_of)
+    return bank_label_total() if total is None else total
+
+
 def specialist_contract_fee(
     area: str, as_of: date,
     fubon_values: list[list[object]] | None = None,
@@ -415,8 +426,8 @@ def compute_cash_gap(area: str, as_of: date) -> dict[str, float | str]:
     computations = {
         "富邦餘額": lambda: _need1(fubon_values, fubon_error, lambda v: fubon_balance(area, as_of, v)),
         "元大餘額": lambda: _need1(yuanta_values, yuanta_error, lambda v: yuanta_balance(area, as_of, v)),
-        "內勤薪資": lambda: _need2(lambda fv, yv: internal_staff_salary(
-            area, as_of, fubon_label_values, yuanta_label_values)),
+        "內勤薪資": lambda: _staff_salary(area, as_of, lambda: _need2(lambda fv, yv: internal_staff_salary(
+            area, as_of, fubon_label_values, yuanta_label_values))),
         "專員承攬費": lambda: _need2(lambda fv, yv: specialist_contract_fee(
             area, as_of, fubon_label_values, yuanta_label_values)),
         "行銷費用(廣告)": lambda: marketing_expense_row(area, month, MARKETING_ROW_AD, year),
