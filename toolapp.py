@@ -3829,9 +3829,11 @@ INTEGRATED_CYCLES = {
     "【整合執行】月度盤點": ("每月", "每月1、5、10、15、20日 17:00"),
     "【整合執行】清潔異動已備妥": ("每週", "每週二、五 10:20 盤點"),
     "【整合執行】富邦內部請款": ("每週", "每週二、五 10:40 盤點"),
-    "【整合執行】月初（1日所有排程）": ("每月", "每月1日"),
+    "【整合執行】月初（1日所有排程）": ("每月", "每月1日（全部月初工作盤點）"),
+    "【整合執行】月初藍新＋鯨躍 → 現金缺口": ("每月", "每月1日 07:00"),
+    "【整合執行】月初藍新發票補查＋現金缺口重算": ("每月", "每月1日 09:00"),
     "【整合執行】儲值金完整流程（複製＋轉檔＋搬運＋套用公式）": ("每月", "每月1日 00:40"),
-    "【整合執行】財報營收｜⑥–⑩ 金流對帳": ("每月", "每月1日 03:00"),
+    "【整合執行】財報營收｜⑥–⑩ 金流對帳": ("每月", "每月1日 藍新收退款＋鯨躍發票完成後（07:30～19:30 每30分鐘檢查）"),
     "【整合執行】財報營收｜⑪–⑬ 搬入營收總表＋財報": ("每月", "每月・手動（無排程）"),
     "【整合執行】工具包押金（彙整＋打勾＋比對異常＋Y／B1）": ("每月", "每月1日 03:10"),
     "【整合執行】年度review（預估公式調整＋隱藏欄位）": ("每月", "每月1日 03:30"),
@@ -3858,6 +3860,8 @@ FINANCE_TASKS = [
     {"name": "【整合執行】清潔異動已備妥", "handler": None, "enabled": True},
     {"name": "【整合執行】富邦內部請款", "handler": None, "enabled": True},
     {"name": "【整合執行】月初（1日所有排程）", "handler": None, "enabled": True},
+    {"name": "【整合執行】月初藍新＋鯨躍 → 現金缺口", "handler": None, "enabled": True},
+    {"name": "【整合執行】月初藍新發票補查＋現金缺口重算", "handler": None, "enabled": True},
     {"name": "【整合執行】儲值金完整流程（複製＋轉檔＋搬運＋套用公式）", "handler": run_vip_full_pipeline, "enabled": True},
     {"name": "【整合執行】財報營收｜⑥–⑩ 金流對帳", "handler": None, "enabled": True},
     {"name": "【整合執行】財報營收｜⑪–⑬ 搬入營收總表＋財報", "handler": None, "enabled": True},
@@ -4420,6 +4424,27 @@ if system_type == "finance_management" and selected_function == "【整合執行
     render_month_start_check = fresh_module("tools.finance_management.month_start_check_ui").render
 
     render_month_start_check(create_local_agent_task, add_log, st.session_state.get("username", ""))
+    LOG_PLACEHOLDER = st.empty()
+    render_log()
+    render_agent_task_progress(("month_start.", "newebpay.", "cetustek."))
+    st.stop()
+
+MONTH_START_SUBSETS = {
+    "【整合執行】月初藍新＋鯨躍 → 現金缺口": (("newebpay_files", "newebpay_balance", "newebpay_invoice", "paper", "prize", "pdf", "cash_gap"),
+        "每月 1 日 07:00 排入 Mac：藍新每區一次登入做完收退款＋帳務＋發票，鯨躍下載＋紙本／中獎＋台中統編PDF，"
+        "最後算現金缺口；07:00 後開 Mac 才開始跑。做完後 ⑥–⑩ 金流對帳由雲端每 30 分鐘檢查接著跑。"),
+    "【整合執行】月初藍新發票補查＋現金缺口重算": (("newebpay_invoice", "cash_gap"),
+        "每月 1 日 09:00：07:00 那次還沒有手續費發票的地區補查（藍新約 08:00 才開），有補查就重算現金缺口。"),
+}
+if system_type == "finance_management" and selected_function in MONTH_START_SUBSETS:
+    st.markdown("</div>", unsafe_allow_html=True)
+    fresh_module("tools.finance_management.month_start_batch")
+    fresh_module("tools.finance_management.month_start_check")
+    render_month_start_check = fresh_module("tools.finance_management.month_start_check_ui").render
+    subset_keys, subset_intro = MONTH_START_SUBSETS[selected_function]
+    render_month_start_check(create_local_agent_task, add_log, st.session_state.get("username", ""),
+                             keys=subset_keys, prefix="month_start_sub" + str(list(MONTH_START_SUBSETS).index(selected_function)),
+                             intro=subset_intro)
     LOG_PLACEHOLDER = st.empty()
     render_log()
     render_agent_task_progress(("month_start.", "newebpay.", "cetustek."))

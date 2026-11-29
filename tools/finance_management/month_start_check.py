@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable, Optional
@@ -82,13 +83,18 @@ def _read_master(sheet: str, rng: str) -> list[list]:
         spreadsheetId=get_master_spreadsheet_id(), range=f"'{sheet}'!{rng}").execute().get("values", [])
 
 
-def _drive_names(name_contains: str) -> list[str]:
+def _drive_names(name_contains: str) -> dict[str, str]:
+    """{檔名: 修改時間}（同名取最新），用來判斷是不是 1 日以後下載的。"""
     from services.google_auth import get_drive_service
 
     files = get_drive_service().files().list(
-        q=f"name contains '{name_contains}' and trashed=false", fields="files(name)", pageSize=200,
+        q=f"name contains '{name_contains}' and trashed=false", fields="files(name,modifiedTime)", pageSize=200,
         supportsAllDrives=True, includeItemsFromAllDrives=True).execute().get("files", [])
-    return [f["name"] for f in files]
+    result: dict[str, str] = {}
+    for f in files:
+        if f["name"] not in result or f.get("modifiedTime", "") > result[f["name"]]:
+            result[f["name"]] = f.get("modifiedTime", "")
+    return result
 
 
 def previous_period(day: date) -> str:
@@ -108,8 +114,34 @@ def _cell(row: list, index: int) -> str:
     return str(row[index]).strip() if row and index < len(row) else ""
 
 
-def monthly_cells(values: list[list], label: str, period2: str) -> dict[str, tuple[str, str]]:
-    """月排程執行Log（A 時間、C 功能、E 區域、F 期別、I 結果）：各地區最新一筆；只有 all 成功那筆也算。"""
+def run_date(text) -> Optional[date]:
+    """執行紀錄的時間（2026-12-01 05:03:11、2026/12/1 05:03、ISO UTC）→ 台北日期；讀不出來回傳 None。"""
+    raw = str(text or "").strip()
+    if "T" in raw and raw.endswith("Z"):  # Drive 的 modifiedTime 是 UTC
+        try:
+            return (datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(TW_TZ)).date()
+        except ValueError:
+            return None
+    match = re.match(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})", raw)
+    return date(int(match.group(1)), int(match.group(2)), int(match.group(3))) if match else None
+
+
+def too_early(text, not_before: Optional[date]) -> bool:
+    """2026-11 Jenny：期別 202611 要 12/1（含）以後執行才算完成（之前試跑的資料不完整）。"""
+    if not_before is None:
+        return False
+    when = run_date(text)
+    return when is not None and when < not_before
+
+
+def _early_text(not_before: date) -> str:
+    return f"{not_before:%m/%d} 前執行的不算（資料不完整），要重跑"
+
+
+def monthly_cells(values: list[list], label: str, period2: str,
+                  not_before: Optional[date] = None) -> dict[str, tuple[str, str]]:
+    """月排程執行Log（A 時間、C 功能、E 區域、F 期別、I 結果）：各地區最新一筆；只有 all 成功那筆也算。
+    not_before：這天以前執行的不算完成。"""
     latest: dict[str, list] = {}
     for row in values[1:]:
         if _cell(row, 2) == label and _cell(row, 5) == period2:
@@ -121,6 +153,8 @@ def monthly_cells(values: list[list], label: str, period2: str) -> dict[str, tup
             row = latest["all"]
         if row is None:
             cells[area] = (FAIL, "沒有執行紀錄")
+        elif _cell(row, 8) == "成功" and too_early(_cell(row, 0), not_before):
+            cells[area] = (FAIL, f"{_cell(row, 0)} 執行；{_early_text(not_before)}")
         elif _cell(row, 8) == "成功":
             cells[area] = (OK, _cell(row, 0))
         elif _cell(row, 8) == "執行中":
@@ -130,7 +164,7 @@ def monthly_cells(values: list[list], label: str, period2: str) -> dict[str, tup
     return cells
 
 
-def vip_cells(values: list[list], period: str) -> dict[str, tuple[str, str]]:
+def vip_cells(values: list[list], period: str, not_before: Optional[date] = None) -> dict[str, tuple[str, str]]:
     """儲值金月度作業紀錄：期別欄「{地區}儲值金結算搬運時間」「{地區}儲值金預收搬運時間」都有值＝完成。"""
     header = [str(v).strip() for v in (values[0] if values else [])]
     if period not in header:
@@ -140,16 +174,26 @@ def vip_cells(values: list[list], period: str) -> dict[str, tuple[str, str]]:
     cells = {}
     for area in AREAS:
         moved = [rows.get(f"{area}儲值金{kind}搬運時間", "") for kind in ("結算", "預收")]
-        cells[area] = (OK, max(moved)) if all(moved) else (FAIL, f"搬運 {sum(1 for m in moved if m)}／2")
+        if all(moved) and any(too_early(m, not_before) for m in moved):
+            cells[area] = (FAIL, f"{min(moved)} 搬運；{_early_text(not_before)}")
+        else:
+            cells[area] = (OK, max(moved)) if all(moved) else (FAIL, f"搬運 {sum(1 for m in moved if m)}／2")
     return cells
 
 
-def newebpay_file_cells(names: list[str], period: str) -> dict[str, tuple[str, str]]:
+def newebpay_file_cells(names, period: str, not_before: Optional[date] = None) -> dict[str, tuple[str, str]]:
+    """names：檔名清單，或 {檔名: 修改時間}（有時間才檢查是不是 not_before 以後下載的）。"""
+    times = names if isinstance(names, dict) else {}
     cells = {}
     for area in AREAS:
-        has = [f"{period}-2藍新{kind}-{area}.csv" in names for kind in ("收款", "退款")]
-        cells[area] = (OK, "收款＋退款") if all(has) else (FAIL, "缺" + "、".join(
-            k for k, h in zip(("收款", "退款"), has) if not h))
+        files = [f"{period}-2藍新{kind}-{area}.csv" for kind in ("收款", "退款")]
+        has = [f in names for f in files]
+        if not all(has):
+            cells[area] = (FAIL, "缺" + "、".join(k for k, h in zip(("收款", "退款"), has) if not h))
+        elif any(too_early(times.get(f), not_before) for f in files):
+            cells[area] = (FAIL, f"{min(run_date(times[f]) for f in files):%m/%d} 下載；{_early_text(not_before)}")
+        else:
+            cells[area] = (OK, "收款＋退款")
     return cells
 
 
@@ -212,7 +256,8 @@ def confirm_no_invoice(area: str, period: str, values: Optional[list[list]] = No
     return target
 
 
-def ei_log_cells(values: list[list], function: str, period: str, areas=tuple(AREAS)) -> dict[str, tuple[str, str]]:
+def ei_log_cells(values: list[list], function: str, period: str, areas=tuple(AREAS),
+                 not_before: Optional[date] = None) -> dict[str, tuple[str, str]]:
     """鯨躍發票更新Log（A 時間、B 功能、C 地區、D 期別、E 狀態、F 筆數、G 訊息）：各地區最新一筆。"""
     latest: dict[str, list] = {}
     for row in values[1:]:
@@ -226,6 +271,8 @@ def ei_log_cells(values: list[list], function: str, period: str, areas=tuple(ARE
         row = latest.get(area)
         if row is None:
             cells[area] = (FAIL, "沒有執行紀錄")
+        elif _cell(row, 4) == "成功" and too_early(_cell(row, 0), not_before):
+            cells[area] = (FAIL, f"{_cell(row, 0)} 執行；{_early_text(not_before)}")
         elif _cell(row, 4) == "成功":
             cells[area] = (OK, f"{_cell(row, 5) or 0} 筆")
         else:
@@ -253,13 +300,13 @@ def cash_gap_cells(values: list[list], period: str) -> dict[str, tuple[str, str]
 
 
 def newebpay_balance_cells(values: list[list], period: str) -> dict[str, tuple[str, str]]:
-    """現金缺口試算「藍新帳務日期／金額」兩列：日期在期別那個月（含）之後＝已查這個月 ✅
-    （帳戶明細第一筆是最後一次異動，月底前幾天沒交易就會早於月底，例如新竹 10/27）。高雄跟新竹同一帳號 —。"""
+    """現金缺口試算「藍新帳務日期／金額」兩列：日期是查詢時間，要在期別隔月 1 日（含）以後才算這個期別查過 ✅
+    （2026-11-29 Jenny：只有 12/1 以後查的才算 11 月）。高雄跟新竹同一帳號 —。"""
     from tools.newebpay.account_balance import AMOUNT_LABEL, DATE_LABEL, NO_BALANCE_AREAS
 
     header = [str(v).strip() for v in (values[0] if values else [])]
     rows = {_cell(r, 0): r for r in values}
-    start = period_end(period).replace(day=1)
+    start = period_end(period) + timedelta(days=1)
     cells = {}
     for area in AREAS:
         if area in NO_BALANCE_AREAS:
@@ -328,11 +375,14 @@ def collect_rows(day: date, log: Callable[[str], None] = print, readers: Optiona
 
     rows: list[dict] = []
     monthly, err = read("月排程執行Log", lambda: _read_master(MONTHLY_LOG_SHEET, "A:J"))
+    # 已退款排在月底 21:00（月底當天要跑完），其他都要 1 日（含）以後執行才算
     for key, label, _target in MONTHLY_JOBS:
-        cells = monthly_cells(monthly, label, f"{period}-2") if monthly is not None else _error_cells(err)
+        not_before = period_end(period) if key == "refund_report" else day
+        cells = monthly_cells(monthly, label, f"{period}-2", not_before) if monthly is not None else _error_cells(err)
         rows.append(make_row(key, label, cells, "monthly"))
     vip, err = read("儲值金月度作業紀錄", lambda: _read_master(VIP_LOG_SHEET, "A1:ZZ120"))
-    rows.append(make_row(VIP_KEY, VIP_LABEL, vip_cells(vip, period) if vip is not None else _error_cells(err), "vip"))
+    rows.append(make_row(VIP_KEY, VIP_LABEL, vip_cells(vip, period, day) if vip is not None else _error_cells(err),
+                         "vip"))
 
     from tools.finance_management import revenue_batch
     revenue, err = read("財報營收盤點", lambda: revenue_batch.scan(f"{period}-2", AREAS))
@@ -344,9 +394,17 @@ def collect_rows(day: date, log: Callable[[str], None] = print, readers: Optiona
         else:
             selected = {r["area"]: r for r in revenue if r["step"] == group}
             label = next(label for g, label, _steps in revenue_batch.GROUPS if g == group)
-            cells = {a: ((OK, selected[a]["note"]) if selected.get(a, {}).get("done") else
-                         (FAIL, selected.get(a, {}).get("note", "尚無完成紀錄"))) if a in required else
-                     (NA, "此任務不執行") for a in AREAS}
+            cells = {}
+            for a in AREAS:
+                item = selected.get(a, {})
+                if a not in required:
+                    cells[a] = (NA, "此任務不執行")
+                elif item.get("done") and too_early(item.get("note", ""), day):
+                    cells[a] = (FAIL, f"{item['note'][:16]}；{_early_text(day)}")
+                elif item.get("done"):
+                    cells[a] = (OK, item["note"])
+                else:
+                    cells[a] = (FAIL, item.get("note", "尚無完成紀錄"))
         rows.append(make_row(key, label, cells, "revenue_batch", required=required,
                              extra={"revenue_group": group}))
 
@@ -362,7 +420,7 @@ def collect_rows(day: date, log: Callable[[str], None] = print, readers: Optiona
         return bool(task and task.get("status") in msb.ACTIVE)
 
     names, err = read("藍新收退款檔", lambda: _drive_names(f"{period}-2藍新"))
-    cells = newebpay_file_cells(names, period) if names is not None else _error_cells(err)
+    cells = newebpay_file_cells(names, period, day) if names is not None else _error_cells(err)
     rows.append(make_row("newebpay_files", "藍新收／退款", _agent_wait(cells, waiting("newebpay")), "agent"))
     invoice, err = read("藍新發票總表", lambda: _read_master(NEWEBPAY_INVOICE_SHEET, "A:F"))
     cells = newebpay_invoice_cells(invoice, period) if invoice is not None else _error_cells(err)
@@ -370,17 +428,18 @@ def collect_rows(day: date, log: Callable[[str], None] = print, readers: Optiona
 
     ei_log, err = read("鯨躍發票更新Log", lambda: _read_master(EI_LOG_SHEET, "A:G"))
     cetustek_wait = waiting("cetustek_download")
-    cells = ei_log_cells(ei_log, "紙本發票更新", period) if ei_log is not None else _error_cells(err)
+    cells = ei_log_cells(ei_log, "紙本發票更新", period, not_before=day) if ei_log is not None else _error_cells(err)
     rows.append(make_row("paper", "發票紙本", _agent_wait(cells, cetustek_wait), "invoice_update"))
     prize = previous_prize_period(period)
     if prize:
-        cells = ei_log_cells(ei_log, "中獎發票更新", prize) if ei_log is not None else _error_cells(err)
+        cells = ei_log_cells(ei_log, "中獎發票更新", prize, not_before=day) if ei_log is not None else _error_cells(err)
         rows.append(make_row("prize", f"發票中獎（{prize[4:6]}-{prize[6:]}）", _agent_wait(cells, cetustek_wait),
                              "invoice_update", extra={"prize_period": prize}))
     else:
         rows.append(make_row("prize", "發票中獎", {a: (NA, "雙月沒有") for a in AREAS}, "",
                              note=f"{period} 是雙月，沒有單月中獎發票"))
-    cells = ei_log_cells(ei_log, "紙本發票PDF建檔", period, PDF_AREAS) if ei_log is not None else _error_cells(err)
+    cells = ei_log_cells(ei_log, "紙本發票PDF建檔", period, PDF_AREAS, not_before=day) if ei_log is not None \
+        else _error_cells(err)
     rows.append(make_row("pdf", "發票PDF（台中有統編）", _agent_wait(cells, cetustek_wait), "pdf", required=PDF_AREAS))
 
     cash, err = read("現金缺口試算", lambda: _read_master(CASH_GAP_SHEET, "A1:G40"))
