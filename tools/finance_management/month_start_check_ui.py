@@ -46,40 +46,44 @@ def _saved_ignored(names: list[str], options: list[tuple[str, str, str]]) -> lis
     return [n for n, (k, _l, a) in zip(names, options) if (k, a) in saved]
 
 
-def render(create_task: Callable, log: Callable[[str], None], username: str = "") -> None:
+def render(create_task: Callable, log: Callable[[str], None], username: str = "", keys=None,
+           prefix: str = PREFIX, intro: str = "") -> None:
+    """keys：只顯示這幾個功能（【整合執行】月初 07:00／09:00 那兩段用）；None＝全部。"""
+    if intro:
+        st.info(intro)
     st.caption("每月 1 日要做的所有工作，依功能列出各地區狀態：✅ 完成　❌ 沒完成／失敗　⏳ 排入本機 Agent、執行中　"
                "— 這區不用做（藍新查無發票算 ❌；確定沒有發票就到「不提醒設定」勾掉）。全部地區都完成會在「完成」欄打 ✅。"
                "沒完成的功能預設打勾，按「執行」只補做沒完成的地區。"
                "（1 日 02:00～23:00 排程也會每小時檢查並提醒，固定費用、儲值金彙整沒做會自動補做。）")
     today = datetime.now(ZoneInfo("Asia/Taipei")).date()
     period = st.text_input("期別（YYYYMM，預設上個月；11/1 做 202610）", value=chk.previous_period(today),
-                           key=f"{PREFIX}_period").strip()
-    if st.button("🔍 盤點", key=f"{PREFIX}_run", type="primary"):
+                           key=f"{prefix}_period").strip()
+    if st.button("🔍 盤點", key=f"{prefix}_run", type="primary"):
         if len(period) != 6 or not period.isdigit() or not 1 <= int(period[4:]) <= 12:
             st.error("期別請輸入 YYYYMM，例如 202610")
             return
         with st.spinner("讀取月排程 Log、儲值金紀錄、藍新／鯨躍紀錄、請款記錄、本機 Agent 任務中…"):
-            st.session_state[f"{PREFIX}_result"] = (period, chk.collect_rows(first_day_after(period), log=log))
-        reset_select_all(PREFIX)
+            st.session_state[f"{prefix}_result"] = (period, chk.collect_rows(first_day_after(period), log=log))
+        reset_select_all(prefix)
 
-    result = st.session_state.get(f"{PREFIX}_result")
+    result = st.session_state.get(f"{prefix}_result")
     if not result or result[0] != period:
         return
-    rows = result[1]
+    rows = [r for r in result[1] if not keys or r["key"] in keys]
     day = first_day_after(period)
     todo = [r for r in rows if not r["done"]]
     if not todo:
         st.success(f"✅ 期別 {period} 的月初工作全部完成")
-        if st.session_state.get(f"{PREFIX}_cleared") != period:
+        if not keys and st.session_state.get(f"{prefix}_cleared") != period:
             try:
                 chk.clear_reminders(day, log=log)  # 全部完成：把之前的月初提醒刪掉
             except Exception as exc:
                 st.caption(f"⚠️ 刪除之前的月初提醒失敗：{exc}")
-            st.session_state[f"{PREFIX}_cleared"] = period
+            st.session_state[f"{prefix}_cleared"] = period
     else:
         st.warning(f"期別 {period}：{len(rows)} 個功能，✅ 完成 {len(rows) - len(todo)} 個、還有 **{len(todo)}** 個沒完成"
                    "（可補做的已預設打勾）。")
-    override, editor_key = select_all_controls(PREFIX)
+    override, editor_key = select_all_controls(prefix)
     table = pd.DataFrame([{
         RUN_COLUMN: checked(r["runnable"] and bool(r.get("remind_todo", r["todo"])), override, r["runnable"]),
         "功能": r["label"],
@@ -94,16 +98,16 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
         names = [f"{label}／{area}" for _k, label, area in options]
         current = [n for n, (k, _l, a) in zip(names, options) if any(k == r["key"] and a in r.get("ignored", [])
                                                                      for r in rows)]
-        saved = st.session_state.get(f"{PREFIX}_ignored_saved")
+        saved = st.session_state.get(f"{prefix}_ignored_saved")
         picked = st.multiselect("不提醒的功能／地區（每個月都適用）", names,
                                 default=saved if saved is not None else _saved_ignored(names, options),
-                                key=f"{PREFIX}_ignored")
-        if st.button("💾 儲存不提醒設定", key=f"{PREFIX}_ignored_save"):
+                                key=f"{prefix}_ignored")
+        if st.button("💾 儲存不提醒設定", key=f"{prefix}_ignored_save"):
             try:
                 count = chk.save_ignored([options[names.index(n)] for n in picked])
-                st.session_state[f"{PREFIX}_ignored_saved"] = picked
+                st.session_state[f"{prefix}_ignored_saved"] = picked
                 st.success(f"已儲存 {count} 項不提醒，請再按一次「盤點」")
-                st.session_state.pop(f"{PREFIX}_result", None)
+                st.session_state.pop(f"{prefix}_result", None)
             except Exception as exc:
                 st.error(f"儲存失敗：{exc}")
         if current:
@@ -118,10 +122,10 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
     st.caption("執行順序：月排程 → 儲值金彙整 → 財報營收⑥–⑩ → 搬入營收總表＋財報 → 固定費用 → "
                "紙本／中獎更新 → 排入本機 Agent（富邦／元大、台中PDF、藍新、鯨躍、現金缺口）。"
                "月排程與儲值金要幾分鐘，請勿關閉頁面。")
-    if st.button(f"▶️ 執行勾選的 {len(selected)} 個功能", key=f"{PREFIX}_do", disabled=not selected):
+    if st.button(f"▶️ 執行勾選的 {len(selected)} 個功能", key=f"{prefix}_do", disabled=not selected):
         with st.spinner("執行中…"):
             messages = chk.run_rows(selected, day, create_task, log=log, created_by=username or "月初整合執行")
         for message in messages:
             (st.error if message.startswith("❌") else st.success if message.startswith("✅") else st.info)(message)
         st.caption("本機 Agent 的項目需要一點時間，稍後再按一次「盤點」確認。")
-        st.session_state.pop(f"{PREFIX}_result", None)
+        st.session_state.pop(f"{prefix}_result", None)

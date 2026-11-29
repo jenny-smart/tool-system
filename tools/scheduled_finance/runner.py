@@ -10,7 +10,7 @@ target：
                           排入 Mac 富邦匯款給台北；台中單月另外檢查台中固定費用請款
                           （2026-11-09 Jenny：排程不跑高雄，高雄到 Tools App 手動勾選執行）
   vip_full_pipeline       【儲值金】完整流程（上個月）
-  revenue_reconcile       四區財報營收 ⑥–⑩
+  revenue_reconcile       四區財報營收 ⑥–⑩（1 日每 30 分鐘檢查：藍新收退款、鯨躍發票好了才跑，已完成不重跑）
   deposit_report          工具包押金：前月（覆蓋）＋當月統計 → 依統計月份打勾 → 比對異常 → 比對 Y／B1
   review_monthly          年度review：年度預估合計欄公式（AA／AB）＋欄位顯示（期別以前只看預估）
   month_start_queue_early 凌晨排入 Mac：鯨躍發票（下載＋紙本／中獎＋台中統編PDF）、藍新收退款＋帳務 → 全區現金缺口
@@ -54,7 +54,9 @@ def previous_period(today: date) -> str:
 # 2026-11-29 Jenny：月初拆兩段。05:00 排藍新發票以外的（鯨躍、藍新收退款＋帳務、現金缺口），
 # 09:00 排藍新手續費發票（藍新約 08:00 才開），有排發票就接著重算現金缺口（1 日就有發票金額，不用等 2 日）。
 # 都只排還沒完成、也還沒排入（⏳）的地區，已完成的不重複跑。
-EARLY_NEWEBPAY_KEYS = ("newebpay_files", "newebpay_balance")
+# 2026-11-29 Jenny：07:00 藍新一次登入做完收退款＋帳務＋發票（或 07:00 後開電腦時開始跑），
+# 跑完接著 ⑥–⑩ 金流對帳（雲端 revenue_reconcile 每 30 分鐘檢查，藍新／鯨躍好了就跑）。
+EARLY_NEWEBPAY_KEYS = ("newebpay_files", "newebpay_balance", "newebpay_invoice")
 CETUSTEK_KEYS = ("paper", "prize", "pdf")
 LATE_NEWEBPAY_KEYS = ("newebpay_invoice",)
 
@@ -93,7 +95,7 @@ def _remind_queued(today: date, queued: list[str], when: str) -> None:
 
 
 def run_month_start_queue_early(today: date) -> int:
-    """凌晨：鯨躍發票（下載＋紙本／中獎更新＋台中統編PDF，一次登入）、藍新收退款＋帳務 → 全區現金缺口（排在最後）。"""
+    """07:00：藍新收退款＋帳務＋發票（每區一次登入）、鯨躍發票（下載＋紙本／中獎＋台中統編PDF）→ 全區現金缺口。"""
     from tools.finance_management import month_start_batch as batch
     from tools.local_agent_queue import create_task
 
@@ -108,13 +110,13 @@ def run_month_start_queue_early(today: date) -> int:
         batch.queue_steps(period, ["cash_gap"], create_task, created_by="排程系統", log=log)
         queued.append(batch.STEPS["cash_gap"][0])
     if not queued:
-        log(f"{period} 鯨躍、藍新收退款／帳務、現金缺口都已完成或已排入，不重複排")
-    _remind_queued(today, queued, "凌晨")
+        log(f"{period} 藍新、鯨躍、現金缺口都已完成或已排入，不重複排")
+    _remind_queued(today, queued, "07:00 ")
     return 0
 
 
 def run_month_start_queue(today: date) -> int:
-    """09:00：藍新手續費發票（號碼＋金額）→ 有排發票就接著重算現金缺口（排在發票後面，才會用到新的發票金額）。"""
+    """09:00：07:00 那次還沒有手續費發票的地區補查（藍新約 08:00 才開）→ 有補查就接著重算現金缺口。"""
     from tools.finance_management import month_start_batch as batch
     from tools.local_agent_queue import create_task
 
@@ -380,13 +382,27 @@ def run_month_start_check(today: date) -> int:
 
 
 def run_revenue_reconcile(today: date) -> int:
-    """03:00：四區執行 ⑥–⑩ 金流對帳彙總＋檢核；不搬營收總表、不貼財報。"""
+    """1 日 07:30～19:30 每 30 分鐘：⑥–⑩ 金流對帳彙總＋檢核（四區），不搬營收總表、不貼財報。
+    要等該區藍新收退款、鯨躍發票（紙本更新）都在 1 日以後完成才跑；已完成的地區不重跑。"""
+    from tools.finance_management import month_start_check as chk
     from tools.finance_management import revenue_batch as batch
 
     period = previous_period(today) + "-2"
-    steps = batch.expand_groups(["cash_flow"])
-    failures = batch.run(period, batch.RECONCILE_AREAS, steps, log=log)
-    run_month_start_check(today)
+    rows = {r["key"]: r for r in chk.collect_rows(today, log=log)}
+    todo = [a for a in rows.get("revenue_cash_flow", {}).get("todo", []) if a in batch.RECONCILE_AREAS]
+    if not todo:
+        log(f"{period} ⑥–⑩ 金流對帳都已完成，不重跑")
+        return 0
+    def ready(area: str) -> bool:
+        return all(rows.get(key, {}).get("cells", {}).get(area, ("",))[0] == chk.OK
+                   for key in ("newebpay_files", "paper"))
+    areas = [a for a in todo if ready(a)]
+    waiting = [a for a in todo if a not in areas]
+    if waiting:
+        log(f"⏳ {'、'.join(waiting)}：藍新收退款或鯨躍發票還沒完成，等下一次檢查再跑")
+    if not areas:
+        return 0
+    failures = batch.run(period, areas, batch.expand_groups(["cash_flow"]), log=log)
     return 1 if failures else 0
 
 

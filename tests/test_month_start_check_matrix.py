@@ -388,12 +388,34 @@ def test_write_balances_to_cash_gap_sheet():
     assert {d["range"].split("!")[1]: d["values"][0][0] for d in calls[1]} == {"D16": "=1000+200"}  # 公式
 
 
-def test_newebpay_balance_ok_when_last_record_before_month_end():
+def test_newebpay_balance_must_be_queried_after_month_end():
     cash = [["", "台北", "台中", "桃園", "新竹", "高雄"], ["日期", "2026/10/31"],
-            ["藍新帳務日期", "", "2026-09-30 10:00:00", "", "2026-10-27 13:02:38"], ["藍新帳務金額", "", "5", "", "20192"]]
+            ["藍新帳務日期", "2026-11-01 07:05:00", "2026-10-31 23:00:00", "", "2026-10-27 13:02:38"],
+            ["藍新帳務金額", "=1+2", "5", "", "20192"]]
     cells = chk.newebpay_balance_cells(cash, "202610")
-    assert cells["新竹"][0] == chk.OK  # 10/27 之後沒交易，也算查過 10 月
-    assert cells["台中"][0] == chk.FAIL  # 9 月的資料＝還沒查 10 月
+    assert cells["台北"][0] == chk.OK  # 11/1 查的才算 10 月
+    assert cells["台中"][0] == chk.FAIL and cells["新竹"][0] == chk.FAIL and cells["桃園"][0] == chk.FAIL
+
+
+def test_runs_before_the_first_do_not_count():
+    day = __import__("datetime").date(2026, 12, 1)
+    log = [["時間", "", "功能", "", "區域", "期別", "", "", "結果", "訊息"],
+           ["2026-11-15 11:48:35", "", "儲值金結算", "", "台北", "202611-2", "", "", "成功", ""],
+           ["2026-12-01 00:10:35", "", "儲值金結算", "", "台中", "202611-2", "", "", "成功", ""],
+           ["2026-11-30 21:01:00", "", "已退款", "", "台北", "202611-2", "", "", "成功", ""]]
+    early = chk.monthly_cells(log, "儲值金結算", "202611-2", day)
+    assert early["台北"][0] == chk.FAIL and "要重跑" in early["台北"][1] and early["台中"][0] == chk.OK
+    refund = chk.monthly_cells(log, "已退款", "202611-2", chk.period_end("202611"))  # 已退款月底 21:00 跑就算
+    assert refund["台北"][0] == chk.OK
+    vip = [["項目", "202611"], ["台北儲值金結算搬運時間", "2026/11/15 11:55"], ["台北儲值金預收搬運時間", "2026/11/15 11:56"]]
+    assert chk.vip_cells(vip, "202611", day)["台北"][0] == chk.FAIL
+    files = {"202611-2藍新收款-台北.csv": "2026-11-30T20:00:00Z", "202611-2藍新退款-台北.csv": "2026-11-30T23:30:00Z",
+             "202611-2藍新收款-台中.csv": "2026-11-29T01:00:00Z", "202611-2藍新退款-台中.csv": "2026-11-29T01:00:00Z"}
+    cells = chk.newebpay_file_cells(files, "202611", day)
+    assert cells["台北"][0] == chk.OK  # UTC 11/30 20:00＝台北 12/1 04:00
+    assert cells["台中"][0] == chk.FAIL and "要重跑" in cells["台中"][1]
+    ei = [["時間", "功能", "地區", "期別", "狀態", "筆數", "訊息"], ["2026-11-20 10:00", "紙本發票更新", "台北", "202611", "成功", "3", ""]]
+    assert chk.ei_log_cells(ei, "紙本發票更新", "202611", not_before=day)["台北"][0] == chk.FAIL
 
 
 def test_cash_gap_keeps_previous_value_when_read_fails():
