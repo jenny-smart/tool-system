@@ -263,6 +263,9 @@ EXTRA_FUNCTIONS = {"行銷費用總管理", "清潔用品", "春酒專區", GIFT
 ROW_FUNCTIONS = {"財務報表": "財務報表", "內勤表單": "內勤表單", "專員名冊/薪資檔": "專員表單",
                  "服務分潤表": "服務分潤表", "內勤薪資": "內勤薪資"}
 
+# 「內勤薪資」：複製並整理台北薪資單總表／桃園薪資／桃園薪資單總表（見 payroll_rollover.py）
+PAYROLL_ROW_NAMES = {"內勤薪資"}
+
 # 「專員名冊/薪資檔」：新建立的專員名冊與時數、專員薪資相關整理（取代 H 欄的通用清除）
 STAFF_ROW_NAMES = {"專員名冊/薪資檔"}
 ROSTER_KEYWORD = "專員名冊與時數"
@@ -867,6 +870,11 @@ class Rollover:
             self.office_post_process(spec, records)
         if spec.name in STAFF_ROW_NAMES:
             self.staff_post_process(records)
+        if spec.name in PAYROLL_ROW_NAMES:
+            from tools.annual_rollover.payroll_rollover import PayrollRollover
+
+            areas = [a for a in ("台北", "桃園") if a in spec.sub_folder_names] or ["台北", "桃園"]
+            records += PayrollRollover(self).run(areas, year_pairs)
         return records
 
     # ---------- 專員名冊／薪資檔專用整理 ----------
