@@ -13,7 +13,8 @@ target：
   revenue_reconcile       四區財報營收 ⑥–⑩
   deposit_report          工具包押金：前月（覆蓋）＋當月統計 → 依統計月份打勾 → 比對異常 → 比對 Y／B1
   review_monthly          年度review：年度預估合計欄公式（AA／AB）＋欄位顯示（期別以前只看預估）
-  month_start_queue       排入月初藍新／鯨躍／現金缺口給 Mac
+  month_start_queue_early 凌晨排入 Mac：鯨躍發票（下載＋紙本／中獎＋台中統編PDF）、藍新收退款＋帳務 → 全區現金缺口
+  month_start_queue       09:00 排入 Mac：藍新手續費發票（號碼＋金額，藍新約 08:00 才開）→ 有排發票就重算現金缺口
   cash_gap_check          全區現金缺口 → 預收款金額 → 貼 review「現金缺口」區塊 → 列出還沒有數字的項目
   cash_gap_followup       同上（2～10 日重算；上游晚做的數字會補進來），還缺就建提醒
   month_start_check       月初檢查
@@ -33,7 +34,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 TW_TZ = ZoneInfo("Asia/Taipei")
-TARGETS = ("month_start", "month_start_queue", "prepaid_amount", "review_monthly", "fixed_expense", "fixed_expense_mail",
+TARGETS = ("month_start", "month_start_queue", "month_start_queue_early", "prepaid_amount", "review_monthly", "fixed_expense", "fixed_expense_mail",
            "fixed_expense_remit", "vip_full_pipeline", "cash_gap", "cash_gap_check", "cash_gap_followup",
            "revenue_reconcile", "deposit_report", "month_start_check", "accounting_reminder", "mof_serial",
            "mof_serial_check", "monthly_checklist")
@@ -50,23 +51,81 @@ def previous_period(today: date) -> str:
     return prev(today)
 
 
-def run_month_start_queue(today: date) -> int:
+# 2026-11-29 Jenny：月初拆兩段。05:00 排藍新發票以外的（鯨躍、藍新收退款＋帳務、現金缺口），
+# 09:00 排藍新手續費發票（藍新約 08:00 才開），有排發票就接著重算現金缺口（1 日就有發票金額，不用等 2 日）。
+# 都只排還沒完成、也還沒排入（⏳）的地區，已完成的不重複跑。
+EARLY_NEWEBPAY_KEYS = ("newebpay_files", "newebpay_balance")
+CETUSTEK_KEYS = ("paper", "prize", "pdf")
+LATE_NEWEBPAY_KEYS = ("newebpay_invoice",)
+
+
+def _todo_rows(today: date, keys) -> dict:
+    """月初盤點表裡這幾列：還沒完成、也還沒排入（⏳）的。"""
+    from tools.finance_management import month_start_check as chk
+
+    rows = chk.collect_rows(today, log=log)
+    return {r["key"]: r for r in rows if r["key"] in keys and r["todo"] and r["runnable"]}
+
+
+def _queue_newebpay(today: date, by_key: dict, create_task) -> list[str]:
+    from tools.finance_management import month_start_check as chk
+
+    queued = []
+    for part, areas in chk.newebpay_plan(by_key):
+        task = create_task("newebpay.month_close", {"period": previous_period(today), "areas": areas, "part": part,
+                                                    "cdp_url": "http://127.0.0.1:9222"}, created_by="排程系統")
+        label = "藍新收退款＋發票＋帳務" if part == "all" else "＋".join(
+            chk.NEWEBPAY_PART_LABELS[p] for p in part.split(","))
+        queued.append(f"{label}（{'、'.join(areas)}）")
+        log(f"已排入：{label}／{'、'.join(areas)} → {task.get('task_id', '')}")
+    return queued
+
+
+def _remind_queued(today: date, queued: list[str], when: str) -> None:
+    if not queued:
+        return
+    try:
+        remind(f"【月初整合執行】{previous_period(today)} {when}已排入 Mac，請開機輸入驗證碼",
+               "已排入：" + "、".join(queued) + "\n藍新／鯨躍要人工驗證碼，Mac 開機後 Agent 才會執行。",
+               "【月初整合執行】")
+    except Exception as exc:
+        log(f"⚠️ 行事曆提醒失敗：{exc}")
+
+
+def run_month_start_queue_early(today: date) -> int:
+    """凌晨：鯨躍發票（下載＋紙本／中獎更新＋台中統編PDF，一次登入）、藍新收退款＋帳務 → 全區現金缺口（排在最後）。"""
     from tools.finance_management import month_start_batch as batch
     from tools.local_agent_queue import create_task
 
     period = previous_period(today)
-    items = batch.scan(period, log=log)
-    steps = [i["step"] for i in items if i["default"]]
-    if not steps:
-        log(f"{period} 月初四個步驟都已完成或已排入，不重複排")
-        return 0
-    batch.queue_steps(period, steps, create_task, created_by="排程系統", log=log)
-    try:
-        remind(f"【月初整合執行】{period} 已排入 Mac，請開機輸入驗證碼",
-               "已排入：" + "、".join(batch.STEPS.get(x, (x,))[0] for x in steps) + "\n藍新／鯨躍要人工驗證碼，Mac 開機後 Agent 才會執行。",
-               "【月初整合執行】")
-    except Exception as exc:
-        log(f"⚠️ 行事曆提醒失敗：{exc}")
+    by_key = _todo_rows(today, EARLY_NEWEBPAY_KEYS + CETUSTEK_KEYS)
+    queued = _queue_newebpay(today, {k: v for k, v in by_key.items() if k in EARLY_NEWEBPAY_KEYS}, create_task)
+    if any(k in by_key for k in CETUSTEK_KEYS):
+        batch.queue_steps(period, ["cetustek_download"], create_task, created_by="排程系統", log=log)
+        queued.append(batch.STEPS["cetustek_download"][0])
+    if queued or _todo_rows(today, ("cash_gap",)):
+        # 排在藍新帳務後面（本機 Agent 依序執行），才會用到新的藍新帳務金額
+        batch.queue_steps(period, ["cash_gap"], create_task, created_by="排程系統", log=log)
+        queued.append(batch.STEPS["cash_gap"][0])
+    if not queued:
+        log(f"{period} 鯨躍、藍新收退款／帳務、現金缺口都已完成或已排入，不重複排")
+    _remind_queued(today, queued, "凌晨")
+    return 0
+
+
+def run_month_start_queue(today: date) -> int:
+    """09:00：藍新手續費發票（號碼＋金額）→ 有排發票就接著重算現金缺口（排在發票後面，才會用到新的發票金額）。"""
+    from tools.finance_management import month_start_batch as batch
+    from tools.local_agent_queue import create_task
+
+    period = previous_period(today)
+    queued = _queue_newebpay(today, _todo_rows(today, LATE_NEWEBPAY_KEYS), create_task)
+    if queued or _todo_rows(today, ("cash_gap",)):
+        batch.queue_steps(period, ["cash_gap"], create_task, created_by="排程系統", log=log)
+        queued.append(batch.STEPS["cash_gap"][0])
+    else:
+        log(f"{period} 藍新發票、現金缺口都已完成或已排入，不重複排")
+    _remind_queued(today, queued, "")
     return 0
 
 

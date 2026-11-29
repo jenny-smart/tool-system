@@ -383,9 +383,9 @@ def test_write_balances_to_cash_gap_sheet():
         def values(self):
             return Values()
 
-    ab.write_balances({"桃園": ("2026-11-01 09:00:00", 1200)}, service=Svc(), spreadsheet_id="x")
-    cells = {d["range"].split("!")[1]: d["values"][0][0] for d in calls[0]}
-    assert cells == {"D15": "2026-11-01 09:00:00", "D16": 1200}
+    ab.write_balances({"桃園": ("2026-11-01 09:00:00", "=1000+200")}, service=Svc(), spreadsheet_id="x")
+    assert {d["range"].split("!")[1]: d["values"][0][0] for d in calls[0]} == {"D15": "2026-11-01 09:00:00"}
+    assert {d["range"].split("!")[1]: d["values"][0][0] for d in calls[1]} == {"D16": "=1000+200"}  # 公式
 
 
 def test_newebpay_balance_ok_when_last_record_before_month_end():
@@ -428,3 +428,12 @@ def test_refundable_amount_from_transaction_page():
     rows = "可提領餘額\t退款準備金\t藍新保留\t待撥款\t可退款金額\n367,058 元\t0 元\t0 元\t1,291,470 元\t1,634,420 元"
     assert parse_refundable(columns) == parse_refundable(rows) == 1634420
     assert parse_refundable("收款統計查詢") is None
+
+
+def test_balance_formula_is_withdrawable_plus_pending():
+    from tools.newebpay.account_balance import balance_formula
+
+    text = ("退款\n可提領餘額\n421,184 元\n+\n退款準備金\n0 元\n+\n藍新保留\n0 元\n+\n待撥款\n84,300 元\n"
+            "=\n可退款金額\n505,484 元")
+    assert balance_formula(text) == "=421184+84300"
+    assert balance_formula("收款統計查詢") is None
