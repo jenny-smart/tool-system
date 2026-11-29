@@ -121,6 +121,8 @@ def test_cash_gap_december_reads_last_year_and_next_year_labels(monkeypatch):
     monkeypatch.setattr(cg, "finance_revenue", lambda area, month, year=None: years.append(year) or 0)
     monkeypatch.setattr(cg, "_finance_column_value", lambda area, month, r, service=None, year=None: years.append(year) or 0)
     monkeypatch.setattr(cg, "newebpay_invoice_amount", lambda area, as_of: 0)
+    import tools.finance_management.cash_gap_salary as salary
+    monkeypatch.setattr(salary, "configured_staff_salary", lambda area, as_of: None)  # 走富邦／元大標籤算法
 
     result = cg.compute_cash_gap("台北", date(2026, 12, 31))
     assert result["富邦餘額"] == 5000          # 餘額只看 2026 年財報
