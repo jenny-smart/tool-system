@@ -123,7 +123,8 @@ def test_mirror_and_titles():
 
 
 def test_access_prompt_cell_not_wrapped():
-    assert access_formula("OLD") == '=IMPORTRANGE("OLD","假單統計!AV1")'
+    f = access_formula("OLD")
+    assert f.startswith('=IF(ISERROR(IMPORTRANGE("OLD","假單統計!AV1")),IMPORTRANGE(') and "已連線" in f
 
 
 def test_roster_keeps_latest_month_and_file_list():

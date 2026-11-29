@@ -514,7 +514,8 @@ ACCESS_CELL = "AR1"
 
 
 def access_formula(prev_file_id: str) -> str:
-    return f'=IMPORTRANGE("{prev_file_id}","假單統計!AV1")'
+    imp = f'IMPORTRANGE("{prev_file_id}","假單統計!AV1")'
+    return f'=IF(ISERROR({imp}),{imp},"已連線"&(VALUE($AH$1)-1)&"檔")'
 
 
 def grant_formula(row: int) -> str:
