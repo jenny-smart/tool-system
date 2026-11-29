@@ -504,6 +504,13 @@ def carry_formula(prev_file_id: str, row: int) -> str:
             f"{CARRY_INDEX},FALSE),0))")
 
 
+ACCESS_CELL = "AR1"
+
+
+def access_formula(prev_file_id: str) -> str:
+    return f'=IMPORTRANGE("{prev_file_id}","假單統計!AV1")'
+
+
 def grant_formula(row: int) -> str:
     """新年度 AB：週年月份加當年度特休時數，新人滿 6 個月那個月起加 24（手動加給不帶）。"""
     return (f'=IF(TEXT(AB$1,"yyyy/mm")>=AI{row},AK{row},0)'
@@ -724,11 +731,14 @@ class PayrollRollover:
                                                        for r in range(2, last + 1)]},
             {"range": f"'{LEAVE_SHEET}'!AA1", "values": [[f"{self.prev}特休"]]},
             {"range": f"'{LEAVE_SHEET}'!AH1", "values": [[self.new]]},
+            # AA 的 IMPORTRANGE 包在 IFERROR 裡，沒允許存取時只會顯示 0、看不到按鈕；
+            # 另放一格不包的，點這格就會出現「允許存取」
+            {"range": f"'{LEAVE_SHEET}'!{ACCESS_CELL}", "values": [[access_formula(prev_file_id)]]},
         ]
         self._values(file_id, data)
         skipped = [r.name for r in roster if r.name not in names]
         self.log(f"  {LEAVE_SHEET}：清空 A2:G；L 欄 {n} 人" + (f"（不含 {'、'.join(skipped)}）" if skipped else "")
-                 + f"；AA 抓 {self.prev} 檔 AV 結轉")
+                 + f"；AA 抓 {self.prev} 檔 AV 結轉（請點 {LEAVE_SHEET}!{ACCESS_CELL} 按「允許存取」）")
 
     def process_employees(self, file_id: str, props: Optional[Dict[str, Any]], roster: List[MonthRow]) -> None:
         if not props:
