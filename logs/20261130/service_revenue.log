@@ -1,0 +1,32 @@
+2026-11-29 18:32:57 [INFO] === 客服排程系統 run_id=d674bf02 step=3 台北時間=2026-11-30 02:32:57 ===
+2026-11-29 18:32:57 [INFO] 目標試算表 ID 來源：環境變數 SERVICE_TARGET_SPREADSHEET_ID
+2026-11-29 18:32:57 [INFO] file_cache is only supported with oauth2client<4.0.0
+2026-11-29 18:33:05 [INFO] --- Step3_更新前一天營業分數及營業額 ---
+2026-11-29 18:33:06 [INFO] 信件日期（台北時間）：2026-11-29
+2026-11-29 18:33:07 [WARNING] 讀取每日回報日期欄 遇到 Sheets API 配額限制；15 秒後重試（1/4）：APIError: [429]: Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.
+2026-11-29 18:33:22 [WARNING] 讀取每日回報日期欄 遇到 Sheets API 配額限制；30 秒後重試（2/4）：APIError: [429]: Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.
+2026-11-29 18:33:52 [WARNING] 讀取每日回報日期欄 遇到 Sheets API 配額限制；60 秒後重試（3/4）：APIError: [429]: Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.
+2026-11-29 18:34:56 [INFO]   [mail] text/plain 為空，fallback 到 text/html（3095 字元）
+2026-11-29 18:34:58 [INFO]   近三日營業額-台北 → 選中 17:25:03（與17:25差3s）
+2026-11-29 18:34:58 [INFO]   [debug] 行56 repr='2026-11-27：51分'
+2026-11-29 18:34:58 [INFO]   [debug] 行57 repr='2026-11-28：27分'
+2026-11-29 18:34:58 [INFO]   [debug] 行58 repr='2026-11-29：21分'
+2026-11-29 18:34:58 [INFO]   [debug] 行59 repr='【家電清潔】日營業額'
+2026-11-29 18:34:58 [INFO]   [debug] 行60 repr='2026-11-27：0分'
+2026-11-29 18:34:58 [INFO]   [debug] 行61 repr='2026-11-28：0分'
+2026-11-29 18:34:58 [INFO]   [debug] 行62 repr='2026-11-29：0分'
+2026-11-29 18:34:58 [INFO]   [debug] 行63 repr='【儲值金】日營業額'
+2026-11-29 18:35:04 [INFO]   [mail] text/plain 為空，fallback 到 text/html（1144 字元）
+2026-11-29 18:35:04 [INFO]   近三日營業額-台中 → 選中 17:25:06（與17:25差6s）
+2026-11-29 18:35:04 [INFO]   [debug] 行25 repr='2026-11-27：5分'
+2026-11-29 18:35:04 [INFO]   [debug] 行26 repr='2026-11-28：0分'
+2026-11-29 18:35:04 [INFO]   [debug] 行27 repr='2026-11-29：0分'
+2026-11-29 18:35:04 [INFO]   [debug] 行28 repr='【家電清潔】日營業額'
+2026-11-29 18:35:04 [INFO]   [debug] 行29 repr='2026-11-27：0分'
+2026-11-29 18:35:04 [INFO]   [debug] 行30 repr='2026-11-28：0分'
+2026-11-29 18:35:04 [INFO]   [debug] 行31 repr='2026-11-29：0分'
+2026-11-29 18:35:04 [INFO]   [debug] 行32 repr='【儲值金】日營業額'
+2026-11-29 18:35:04 [INFO]   台北：{'daily_value': 21, 'total_count': 2122, 'total_amount': 4244600}
+2026-11-29 18:35:04 [INFO]   台中：{'daily_value': 0, 'total_count': 310, 'total_amount': 619600}
+2026-11-29 18:35:06 [INFO] Step 3 完成，row=2479（119.9s）
+2026-11-29 18:35:07 [INFO] === 全部完成 run_id=d674bf02（121.2s）===
