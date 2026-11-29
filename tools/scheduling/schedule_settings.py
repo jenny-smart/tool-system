@@ -105,6 +105,8 @@ FUNCTIONS: dict[str, tuple[str, object]] = {
     "change_order_scan": ("scheduled_change_order_check.yml", {"target": "batch_scan"}),
     "change_order_fill": ("scheduled_change_order_check.yml", {"target": "fill"}),
     "fubon_pending_check": ("scheduled_fubon_pending_check.yml", {}),
+    # 2026-11-29 Jenny：每日 19:00 統整「排程記錄」→「檸檬工作排程」，寫入成功後刪除原始紀錄（原本是 Claude 排程）
+    "daily_digest": ("scheduled_daily_digest.yml", {}),
     # 其他 repo 的 workflow：寫成「owner/repo:檔名」，Router 用 EXTERNAL_DISPATCH_TOKENS 對應的 token 派送
     "weekend_reminder": ("jenny-smart/order-system:weekend-reminder-schedule.yml", {}),
     "customer_memo_daily": ("jenny-smart/order-system:customer-memo-schedule.yml", {}),
@@ -261,6 +263,9 @@ DEFAULT_ROWS: list[list] = [
     [True, "work_calendar_yearly", "辦公日曆：補上隔年（政府行政機關辦公日曆表）", "09:00", "每年", "12/25-12/31", "照跑",
      MODE_DIRECT, "程式在 order-system（work-calendar-yearly.yml）；補進 config/taiwan_work_calendar.json 並同步 tool-system；"
      "已有隔年就不動，所以 12/26 以後只是確認"],
+    # 2026-11-29 Jenny：每日 19:00 每日統整（前一天 19:00～今天 19:00），寫入檸檬工作排程後刪除排程記錄原始紀錄
+    [True, "daily_digest", "每日統整（排程記錄 → 檸檬工作排程，寫入後刪除原始紀錄）", "19:00", "每日", "", "照跑", MODE_DIRECT,
+     "範圍＝前一天 19:00～今天 19:00；統整寫入成功才刪；行事曆 ID 可用 DAILY_DIGEST_CALENDAR_ID 覆蓋"],
     [True, "change_order_scan", "【整合執行】清潔異動盤點", "09:30", "每週", "二,五", "照跑", MODE_CONFIRM,
      "盤點後等確認：只建提醒；改成盤點後自動排入會直接排給 Mac Agent"],
     [True, "fubon_pending_check", "【整合執行】富邦內部請款盤點", "10:30", "每週", "二,五", "照跑", MODE_CONFIRM,

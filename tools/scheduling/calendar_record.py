@@ -52,6 +52,7 @@ SELF_RECORDED_KEYS = {
     "unassigned_staff_record",     # 【未配班剩1人】
     "unassigned_reserve_create",   # 【未配班保留單】
     "fubon_statement",             # 【富邦明細】（Mac Agent 下載完記）
+    "daily_digest",                # 【每日統整】（記在檸檬工作排程；成功不另記，免得隔天又被統整進去）
 }
 # 2026-11-24 Jenny：投資相關（investment-system 的功能）的【排程】紀錄都記 jenny@hers.com.tw（不轉到排程行事曆）
 HERS_SYSTEMS = {"investment-system"}
