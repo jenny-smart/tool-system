@@ -1,0 +1,77 @@
+開始執行：專員班表
+⚠️ 一鍵日排程 secrets TOML 注入失敗：No secrets found. Valid paths for a secrets.toml file or secret directories are: /home/runner/.streamlit/secrets.toml, /home/runner/work/tool-system/tool-system/.streamlit/secrets.toml
+⚠️ 一鍵日排程 secrets env 注入失敗：No secrets found. Valid paths for a secrets.toml file or secret directories are: /home/runner/.streamlit/secrets.toml, /home/runner/work/tool-system/tool-system/.streamlit/secrets.toml
+OAuth env ready = True
+OAuth bootstrap forced = True
+Command: Python bootstrap -> /home/runner/work/tool-system/tool-system/tools/scheduled_daily/staff_schedule.py
+[2026-11-30 01:11:11] ====================================================
+[2026-11-30 01:11:11] staff_schedule.py 開始執行
+[2026-11-30 01:11:11] GITHUB_ACTIONS = true
+[2026-11-30 01:11:11] PWD = /home/runner/work/tool-system/tool-system
+[2026-11-30 01:11:11] LOCAL_OUTPUT_DIR = /Users/jenny/Library/CloudStorage/GoogleDrive-jenny@lemonclean.com.tw/我的雲端硬碟/lemon_Jenny/Jenny@lemon程式/專員班表
+[2026-11-30 01:11:11] LOCAL_OUTPUT_DIR exists = False
+[2026-11-30 01:11:11] can_use_local_output_dir = False
+[2026-11-30 01:11:11] root folder_id = 11O6eKHQ1e3Irqps7Kq1XJOSVVge3pCAc
+[2026-11-30 01:11:11] ====================================================
+[2026-11-30 01:11:11] Google Drive 初始化成功
+[2026-11-30 01:11:11] 📁 使用既有資料夾：專員班表
+[2026-11-30 01:11:11] this_month = 2026-11
+[2026-11-30 01:11:11] next_month = 2026-12
+[2026-11-30 01:11:11] this_date = 20261130
+[2026-11-30 01:11:11] next_date = 20261230
+[2026-11-30 01:11:11] 專員班表 folder_id = 1V2AUNsT_jzQWawmnBNU_u-e7odYviwEk
+[2026-11-30 01:11:11] 帳號數量 = 2
+[2026-11-30 01:11:11] 
+[2026-11-30 01:11:11] === 開始處理 台北 ===
+[2026-11-30 01:11:11] 開始登入：jenny@lemonclean.com.tw
+[2026-11-30 01:11:13] 登入成功：jenny@lemonclean.com.tw
+[2026-11-30 01:11:13] 開始下載：city=台北 / month=2026-11 / filename=20261130專員班表-台北.xls
+[2026-11-30 01:11:17] ✅ 已下載到暫存：/tmp/tmpxv6sob_q/20261130專員班表-台北.xls
+[2026-11-30 01:11:17] 📦 檔案大小：145920 bytes
+[2026-11-30 01:11:17] 📂 暫存目錄存在：True
+[2026-11-30 01:11:17] 📄 暫存檔案存在：True
+[2026-11-30 01:11:17] 目前不是 Jenny 本機環境，略過本機存檔
+[2026-11-30 01:11:17] Google Drive 初始化成功
+[2026-11-30 01:11:17] 準備上傳到 Google Drive：20261130專員班表-台北.xls
+[2026-11-30 01:11:20] ☁️ 已上傳新檔：20261130專員班表-台北.xls (file_id=1dl__Sd3tZOVO6dh7MguxeMhvAKQfT3hr) https://docs.google.com/spreadsheets/d/1dl__Sd3tZOVO6dh7MguxeMhvAKQfT3hr/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+[2026-11-30 01:11:20] ✅ 完成處理：20261130專員班表-台北.xls
+[2026-11-30 01:11:20] 開始下載：city=台北 / month=2026-12 / filename=20261230專員班表-台北.xls
+[2026-11-30 01:11:23] ✅ 已下載到暫存：/tmp/tmpat6q7_tm/20261230專員班表-台北.xls
+[2026-11-30 01:11:23] 📦 檔案大小：130560 bytes
+[2026-11-30 01:11:23] 📂 暫存目錄存在：True
+[2026-11-30 01:11:23] 📄 暫存檔案存在：True
+[2026-11-30 01:11:23] 目前不是 Jenny 本機環境，略過本機存檔
+[2026-11-30 01:11:23] Google Drive 初始化成功
+[2026-11-30 01:11:23] 準備上傳到 Google Drive：20261230專員班表-台北.xls
+[2026-11-30 01:11:26] ☁️ 已上傳新檔：20261230專員班表-台北.xls (file_id=1RAVAYj-cDM1e-BfQJcccAqAarrJrUAhz) https://docs.google.com/spreadsheets/d/1RAVAYj-cDM1e-BfQJcccAqAarrJrUAhz/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+[2026-11-30 01:11:26] ✅ 完成處理：20261230專員班表-台北.xls
+[2026-11-30 01:11:26] ✅ 台北 全部完成
+[2026-11-30 01:11:26] 
+[2026-11-30 01:11:26] === 開始處理 台中 ===
+[2026-11-30 01:11:26] 開始登入：jenny.tc@lemonclean.com.tw
+[2026-11-30 01:11:27] 登入成功：jenny.tc@lemonclean.com.tw
+[2026-11-30 01:11:27] 開始下載：city=台中 / month=2026-11 / filename=20261130專員班表-台中.xls
+[2026-11-30 01:11:28] ✅ 已下載到暫存：/tmp/tmpw8pyewm5/20261130專員班表-台中.xls
+[2026-11-30 01:11:28] 📦 檔案大小：24064 bytes
+[2026-11-30 01:11:28] 📂 暫存目錄存在：True
+[2026-11-30 01:11:28] 📄 暫存檔案存在：True
+[2026-11-30 01:11:28] 目前不是 Jenny 本機環境，略過本機存檔
+[2026-11-30 01:11:28] Google Drive 初始化成功
+[2026-11-30 01:11:28] 準備上傳到 Google Drive：20261130專員班表-台中.xls
+[2026-11-30 01:11:30] ☁️ 已上傳新檔：20261130專員班表-台中.xls (file_id=1TIBtWwqScHnjB6K96vfM00JHt-3HnBZY) https://docs.google.com/spreadsheets/d/1TIBtWwqScHnjB6K96vfM00JHt-3HnBZY/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+[2026-11-30 01:11:30] ✅ 完成處理：20261130專員班表-台中.xls
+[2026-11-30 01:11:30] 開始下載：city=台中 / month=2026-12 / filename=20261230專員班表-台中.xls
+[2026-11-30 01:11:31] ✅ 已下載到暫存：/tmp/tmp8s9f2ddk/20261230專員班表-台中.xls
+[2026-11-30 01:11:31] 📦 檔案大小：26112 bytes
+[2026-11-30 01:11:31] 📂 暫存目錄存在：True
+[2026-11-30 01:11:31] 📄 暫存檔案存在：True
+[2026-11-30 01:11:31] 目前不是 Jenny 本機環境，略過本機存檔
+[2026-11-30 01:11:31] Google Drive 初始化成功
+[2026-11-30 01:11:31] 準備上傳到 Google Drive：20261230專員班表-台中.xls
+[2026-11-30 01:11:33] ☁️ 已上傳新檔：20261230專員班表-台中.xls (file_id=18iN0CnhZaobENphXKo_YL-kyygzPaA0_) https://docs.google.com/spreadsheets/d/18iN0CnhZaobENphXKo_YL-kyygzPaA0_/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+[2026-11-30 01:11:33] ✅ 完成處理：20261230專員班表-台中.xls
+[2026-11-30 01:11:33] ✅ 台中 全部完成
+[2026-11-30 01:11:33] 🎉 staff_schedule.py 全部完成
+
+完成執行：專員班表
+scheduled_daily scheduler 全部完成
