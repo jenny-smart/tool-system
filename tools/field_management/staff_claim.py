@@ -220,17 +220,21 @@ def claim_item_display(claim_type: Any, sub_item: Any) -> str:
     return sub_item if claim_type == "主管專用" and sub_item else claim_type
 
 
+def _cancel_hours(value: Any) -> float:
+    """取消時數：純數字直接用；「2人3小時」這類取「小時」前的數字（3）。"""
+    text = _clean(value)
+    m = re.search(r"(\d+(?:\.\d+)?)\s*小時", text) or re.search(r"\d+(?:\.\d+)?", text)
+    return float(m.group(1) if m.lastindex else m.group(0)) if m else 0.0
+
+
 def standard_subsidy(claim_type: Any, sub_item: Any, cancel_time: Any, cancel_hours: Any, redo_hours: Any) -> Any:
     """AM 規範補貼，與 GAS calculateStandardSubsidy 相同；無規則時回傳空字串。"""
     item = claim_item_display(claim_type, sub_item)
     if item in ("取消車馬費", "客戶取消車馬費"):
         if _clean(cancel_time) == "前一天":
             return 100
-        try:
-            hours = float(_clean(cancel_hours) or 0)
-        except ValueError:
-            hours = 0
-        amount = 200 * hours
+        hours = _cancel_hours(cancel_hours)
+        amount = 100 * hours  # 當天取消：100 × 時數（2人3小時 → 100 × 3）
         return int(amount) if amount == int(amount) else amount
     if item == "跨區車馬費":  # 台北
         return 200

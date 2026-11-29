@@ -406,7 +406,9 @@ class RunClaimBatchTests(_ClaimBatchCase):
         f = staff_claim.standard_subsidy
         self.assertEqual(f("車馬費", "", "", "", ""), 100)
         self.assertEqual(f("客戶取消車馬費", "", "前一天", "3", ""), 100)
-        self.assertEqual(f("客戶取消車馬費", "", "當天", "3", ""), 600)
+        self.assertEqual(f("客戶取消車馬費", "", "當天", "3", ""), 300)
+        self.assertEqual(f("客戶取消車馬費", "", "當天", "2人3小時", ""), 300)
+        self.assertEqual(f("主管專用", "取消車馬費", "當天", "1.5", ""), 150)
         self.assertEqual(f("主管專用", "病假代班費", "", "", ""), 300)
         self.assertEqual(f("客訴補做", "", "", "", "2"), "時薪 × 2小時")
         self.assertEqual(f("其他", "", "", "", ""), "")
