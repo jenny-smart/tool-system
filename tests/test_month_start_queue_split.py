@@ -34,12 +34,14 @@ def test_early_queues_cetustek_and_newebpay_files_balance_not_invoice(monkeypatc
     assert created[-1][0] == "month_start.batch_run" and created[-1][1]["steps"] == ["cash_gap"]  # 現金缺口最後
 
 
-def test_late_queues_only_invoice(monkeypatch):
+def test_late_queues_invoice_then_cash_gap(monkeypatch):
     rows = [_row("newebpay_files", ["台北"]), _row("newebpay_invoice", ["桃園"]), _row("paper", ["台北"]),
-            _row("cash_gap", ["台北"])]
+            _row("cash_gap", [])]
     created = _run(monkeypatch, runner.run_month_start_queue, rows)
-    assert created == [("newebpay.month_close", {"period": "202611", "areas": ["桃園"], "part": "invoice",
-                                                 "cdp_url": "http://127.0.0.1:9222"})]
+    assert created[0] == ("newebpay.month_close", {"period": "202611", "areas": ["桃園"], "part": "invoice",
+                                                   "cdp_url": "http://127.0.0.1:9222"})
+    assert created[1][0] == "month_start.batch_run" and created[1][1]["steps"] == ["cash_gap"]  # 發票後重算
+    assert len(created) == 2  # 鯨躍、藍新收退款不在 09:00 排
 
 
 def test_nothing_to_do_or_already_queued(monkeypatch):
@@ -53,5 +55,5 @@ def test_schedule_rows():
     from tools.scheduling.schedule_settings import DEFAULT_ROWS, FUNCTIONS
 
     keys = {r[1]: r for r in DEFAULT_ROWS}
-    assert "month_start_queue_early" in FUNCTIONS and keys["month_start_queue_early"][3] == "01:00"
-    assert keys["month_start_queue"][3] == "10:00"
+    assert "month_start_queue_early" in FUNCTIONS and keys["month_start_queue_early"][3] == "05:00"
+    assert keys["month_start_queue"][3] == "09:00"

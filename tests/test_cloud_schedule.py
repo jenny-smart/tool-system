@@ -67,7 +67,7 @@ class ScheduleTests(unittest.TestCase):
 
     def test_month_start_finance_each_function_own_slot(self):
         for hm, key in [('01:00','vip_full_pipeline'),('03:00','revenue_reconcile'),('04:00','deposit_report'),
-                        ('04:30','review_monthly'),('01:00','month_start_queue_early'),('10:00','month_start_queue'),('06:00','fixed_expense'),
+                        ('04:30','review_monthly'),('05:00','month_start_queue_early'),('09:00','month_start_queue'),('06:00','fixed_expense'),
                         ('08:30','cash_gap_check')]:
             self.assertIn(key, self.keys('2026-11-01T'+hm))
             self.assertNotIn(key, self.keys('2026-11-02T'+hm))

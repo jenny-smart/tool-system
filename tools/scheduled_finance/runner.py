@@ -14,7 +14,7 @@ target：
   deposit_report          工具包押金：前月（覆蓋）＋當月統計 → 依統計月份打勾 → 比對異常 → 比對 Y／B1
   review_monthly          年度review：年度預估合計欄公式（AA／AB）＋欄位顯示（期別以前只看預估）
   month_start_queue_early 凌晨排入 Mac：鯨躍發票（下載＋紙本／中獎＋台中統編PDF）、藍新收退款＋帳務 → 全區現金缺口
-  month_start_queue       10:00 排入 Mac：只排藍新手續費發票（號碼＋金額，藍新約 08:00 才開）
+  month_start_queue       09:00 排入 Mac：藍新手續費發票（號碼＋金額，藍新約 08:00 才開）→ 有排發票就重算現金缺口
   cash_gap_check          全區現金缺口 → 預收款金額 → 貼 review「現金缺口」區塊 → 列出還沒有數字的項目
   cash_gap_followup       同上（2～10 日重算；上游晚做的數字會補進來），還缺就建提醒
   month_start_check       月初檢查
@@ -51,9 +51,9 @@ def previous_period(today: date) -> str:
     return prev(today)
 
 
-# 2026-11-29 Jenny：月初拆兩段。凌晨排藍新發票以外的（鯨躍、藍新收退款＋帳務、現金缺口），
-# 10:00 只排藍新手續費發票（藍新約 08:00 才開）。只排還沒完成、也還沒排入的地區。
-# 現金缺口的「藍新發票金額」由 2～10 日 09:30 的現金缺口補算（cash_gap_followup）補進來。
+# 2026-11-29 Jenny：月初拆兩段。05:00 排藍新發票以外的（鯨躍、藍新收退款＋帳務、現金缺口），
+# 09:00 排藍新手續費發票（藍新約 08:00 才開），有排發票就接著重算現金缺口（1 日就有發票金額，不用等 2 日）。
+# 都只排還沒完成、也還沒排入（⏳）的地區，已完成的不重複跑。
 EARLY_NEWEBPAY_KEYS = ("newebpay_files", "newebpay_balance")
 CETUSTEK_KEYS = ("paper", "prize", "pdf")
 LATE_NEWEBPAY_KEYS = ("newebpay_invoice",)
@@ -114,13 +114,17 @@ def run_month_start_queue_early(today: date) -> int:
 
 
 def run_month_start_queue(today: date) -> int:
-    """10:00：只排藍新手續費發票（號碼＋金額）。"""
+    """09:00：藍新手續費發票（號碼＋金額）→ 有排發票就接著重算現金缺口（排在發票後面，才會用到新的發票金額）。"""
+    from tools.finance_management import month_start_batch as batch
     from tools.local_agent_queue import create_task
 
     period = previous_period(today)
     queued = _queue_newebpay(today, _todo_rows(today, LATE_NEWEBPAY_KEYS), create_task)
-    if not queued:
-        log(f"{period} 藍新發票都已完成或已排入，不重複排")
+    if queued or _todo_rows(today, ("cash_gap",)):
+        batch.queue_steps(period, ["cash_gap"], create_task, created_by="排程系統", log=log)
+        queued.append(batch.STEPS["cash_gap"][0])
+    else:
+        log(f"{period} 藍新發票、現金缺口都已完成或已排入，不重複排")
     _remind_queued(today, queued, "")
     return 0
 
