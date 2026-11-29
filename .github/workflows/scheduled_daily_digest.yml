@@ -1,0 +1,74 @@
+name: Scheduled Daily Digest
+
+run-name: ${{ inputs.scheduled_slot && format('cloud-{0}', inputs.scheduled_slot) || github.workflow }}
+
+on:
+  schedule:
+    # 外部排程（主控表「排程設定」daily_digest）停用時的備援。每日台北 19:00 = UTC 11:00。
+    - cron: "0 11 * * *"
+  workflow_dispatch:
+    inputs:
+      scheduled_slot:
+        description: External scheduler slot (leave blank for manual runs)
+        required: false
+        type: string
+        default: ""
+      date:
+        description: 統整日 YYYY-MM-DD（空白＝今天；補跑某天用）
+        required: false
+        type: string
+        default: ""
+      dry_run:
+        description: 只印出統整，不寫入、不刪除
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-digest
+  cancel-in-progress: false
+
+jobs:
+  daily-digest:
+    if: github.event_name != 'schedule' || vars.EXTERNAL_SCHEDULER_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+      GOOGLE_OAUTH_REFRESH_TOKEN: ${{ secrets.GOOGLE_OAUTH_REFRESH_TOKEN }}
+      GOOGLE_CALENDAR_REFRESH_TOKEN: ${{ secrets.GOOGLE_CALENDAR_REFRESH_TOKEN }}
+      GOOGLE_CALENDAR_CLIENT_ID: ${{ secrets.GOOGLE_CALENDAR_CLIENT_ID }}
+      GOOGLE_CALENDAR_CLIENT_SECRET: ${{ secrets.GOOGLE_CALENDAR_CLIENT_SECRET }}
+      SCHEDULE_NOTICE_CALENDAR_ID: ${{ secrets.SCHEDULE_NOTICE_CALENDAR_ID }}
+      DAILY_DIGEST_CALENDAR_ID: ${{ secrets.DAILY_DIGEST_CALENDAR_ID }}
+      GOOGLE_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT }}
+      MASTER_SPREADSHEET_ID: ${{ secrets.MASTER_SPREADSHEET_ID }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 每日統整（排程記錄 → 檸檬工作排程，寫入後刪除原始紀錄）
+        env:
+          DIGEST_DATE: ${{ inputs.date }}
+          DIGEST_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          ARGS=()
+          if [ -n "$DIGEST_DATE" ]; then ARGS+=(--date "$DIGEST_DATE"); fi
+          if [ "$DIGEST_DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
+          python -u -m tools.scheduling.daily_digest "${ARGS[@]}"
