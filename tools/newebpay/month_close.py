@@ -169,7 +169,7 @@ def main(argv=None) -> int:
                                 found = ab.query_balance(page, period)
                             if found:
                                 balances[account.area] = found
-                                print(f"[{account.area}] 藍新帳務：{found[0]} 本次剩餘金額 NT$ {found[1]:,}")
+                                print(f"[{account.area}] 藍新帳務：{found[0]} 可提領餘額＋待撥款 {found[1]}")
                             else:
                                 print(f"[{account.area}] 藍新帳務：查無資料")
                         except Exception as exc:

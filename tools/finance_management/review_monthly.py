@@ -344,7 +344,22 @@ def _read_cash_gap(service, master_id: str, sheet: str, period: str, month_end: 
     cash_date = str(cash_raw[1][1]).strip() if len(cash_raw) > 1 and len(cash_raw[1]) > 1 else ""
     if cash_date.replace("-", "/") != month_end.strftime("%Y/%m/%d"):
         raise RuntimeError(f"現金缺口試算目前是 {cash_date or '空白'}，不是 {month_end:%Y/%m/%d}；請先算 {period} 的現金缺口")
-    return cash_gap_values(cash_raw)
+    cash = cash_gap_values(cash_raw)
+    try:  # 藍新帳務金額是「=可提領餘額+待撥款」公式：review 也貼公式
+        formulas = service.spreadsheets().values().get(
+            spreadsheetId=master_id, range=f"'{sheet}'!A1:G30", valueRenderOption="FORMULA").execute().get("values", [])
+        keep_formulas(cash, cash_gap_values(formulas))
+    except Exception:
+        pass
+    return cash
+
+
+def keep_formulas(cash: dict, formulas: dict, labels=("藍新帳務金額",)) -> None:
+    """文字列（藍新帳務金額）原本是公式的格子，改用公式貼。"""
+    for label in labels:
+        for area, value in (formulas.get(label) or {}).items():
+            if isinstance(value, str) and value.startswith("="):
+                cash.setdefault(label, {})[area] = value
 
 
 def _write_block(period: str, month_end: date, vip_block: list[list], cash: Optional[dict], include_vip: bool,

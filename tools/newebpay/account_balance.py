@@ -1,5 +1,5 @@
-"""藍新帳務查詢：銷售中心「交易查詢」頁上方退款統計的「可退款金額」（2026-11-15 Jenny 改；
-原本是帳務中心「帳戶明細查詢」第一筆的本次剩餘金額），連同查詢時間
+"""藍新帳務查詢：銷售中心「交易查詢」頁上方退款統計的「可提領餘額＋待撥款」，格子寫成公式（例 =421184+84300）
+（2026-11-29 Jenny；11-15 曾改成可退款金額，原本是帳務中心「帳戶明細查詢」第一筆的本次剩餘金額），連同查詢時間
 寫進主控表「現金缺口試算」的「藍新帳務日期」「藍新帳務金額」兩列（各地區一欄），之後隨現金缺口貼到 review。
 
 月初跟藍新收退款／發票同一次登入做（tools.newebpay.month_close --part balance）；
@@ -70,24 +70,41 @@ _REFUND_BLOCK_JS = """() => {
 }"""
 
 
-def parse_refundable(text: str) -> Optional[int]:
-    """退款統計那一塊的文字 → 可退款金額。兩種排法都可以：
-    一欄一欄（「可退款金額 1,634,420 元」相鄰）或先一列標題、再一列金額（照標題順序對金額）。"""
-    if REFUNDABLE_LABEL not in text:
-        return None
-    labels = sorted((text.find(label), label) for label in REFUND_LABELS if label in text)
+def parse_refund_amounts(text: str) -> dict[str, int]:
+    """退款統計那一塊的文字 → {標題: 金額}。兩種排法都可以：
+    一欄一欄（「可提領餘額 421,184 元」相鄰）或先一列標題、再一列金額（照標題順序對金額）。"""
+    order = [label for _pos, label in sorted((text.find(label), label) for label in REFUND_LABELS if label in text)]
     amounts = re.findall(r"(-?[\d,]+)\s*元", text)
-    order = [label for _pos, label in labels]
-    if len(amounts) >= len(order) and len(order) == len(REFUND_LABELS):
-        return parse_amount(amounts[order.index(REFUNDABLE_LABEL)])
-    match = re.search(REFUNDABLE_LABEL + r"[^\d-]*(-?[\d,]+)\s*元", text)
-    return parse_amount(match.group(1)) if match else None
+    if len(order) == len(REFUND_LABELS) and len(amounts) >= len(order):
+        return {label: parse_amount(amounts[i]) for i, label in enumerate(order)}
+    found = {}
+    for label in order:
+        match = re.search(label + r"[^\d-]*(-?[\d,]+)\s*元", text)
+        if match:
+            found[label] = parse_amount(match.group(1))
+    return found
 
 
-def query_balance(page, period: str) -> Optional[tuple[str, int]]:
+def parse_refundable(text: str) -> Optional[int]:
+    """可退款金額（可提領餘額＋退款準備金＋藍新保留＋待撥款）。"""
+    return parse_refund_amounts(text).get(REFUNDABLE_LABEL)
+
+
+# 2026-11-29 Jenny：藍新帳務金額＝可提領餘額＋待撥款，格子寫成公式（例 =421184+84300），看得出兩個數字
+BALANCE_PARTS = ("可提領餘額", "待撥款")
+
+
+def balance_formula(text: str) -> Optional[str]:
+    amounts = parse_refund_amounts(text)
+    if not all(label in amounts for label in BALANCE_PARTS):
+        return None
+    return "=" + "+".join(str(amounts[label]) for label in BALANCE_PARTS)
+
+
+def query_balance(page, period: str) -> Optional[tuple[str, str]]:
     """藍新帳務＝銷售中心「交易查詢」頁上方退款統計的「可退款金額」（2026-11-15 Jenny 改；
     原本是帳務中心「帳戶明細查詢」第一筆的本次剩餘金額）。這是即時數字，日期記查詢當下的時間，
-    所以每月 1 日要跟收退款／發票一起查。回傳 (查詢時間, 可退款金額)。"""
+    所以每月 1 日要跟收退款／發票一起查。回傳 (查詢時間, 「=可提領餘額+待撥款」公式)。"""
     from datetime import datetime, timedelta, timezone
 
     page.goto(REFUNDABLE_URL, wait_until="domcontentloaded")
@@ -109,14 +126,14 @@ def query_balance(page, period: str) -> Optional[tuple[str, int]]:
         text = page.evaluate(_REFUND_BLOCK_JS) or ""
         if REFUNDABLE_LABEL in text:
             break
-    amount = parse_refundable(text)
+    amount = balance_formula(text)
     if amount is None:
-        raise RuntimeError("交易查詢頁找不到「可退款金額」；藍新頁面可能已改版")
+        raise RuntimeError("交易查詢頁找不到「可提領餘額」「待撥款」；藍新頁面可能已改版")
     now = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
     return now, amount
 
 
-def write_balances(balances: dict[str, tuple[str, int]], service=None, spreadsheet_id: str = "") -> int:
+def write_balances(balances: dict[str, tuple[str, object]], service=None, spreadsheet_id: str = "") -> int:
     """寫進「現金缺口試算」的藍新帳務日期／金額兩列（依第 1 列的地區找欄；找不到這兩列就加在最後）。"""
     from tools.finance_management.cash_gap import CASH_GAP_SHEET_NAME, _column_letter
 
@@ -128,7 +145,7 @@ def write_balances(balances: dict[str, tuple[str, int]], service=None, spreadshe
         spreadsheetId=spreadsheet_id, range=f"'{CASH_GAP_SHEET_NAME}'!A1:G40").execute().get("values", [])
     header = [str(v).strip() for v in (values[0] if values else [])]
     labels = [str(r[0]).strip() if r else "" for r in values]
-    data = []
+    data, formulas = [], []
     rows = {}
     for label in (DATE_LABEL, AMOUNT_LABEL):
         if label in labels:
@@ -143,8 +160,11 @@ def write_balances(balances: dict[str, tuple[str, int]], service=None, spreadshe
             continue
         col = _column_letter(header.index(area) + 1)
         data.append({"range": f"'{CASH_GAP_SHEET_NAME}'!{col}{rows[DATE_LABEL]}", "values": [[when]]})
-        data.append({"range": f"'{CASH_GAP_SHEET_NAME}'!{col}{rows[AMOUNT_LABEL]}", "values": [[amount]]})
+        formulas.append({"range": f"'{CASH_GAP_SHEET_NAME}'!{col}{rows[AMOUNT_LABEL]}", "values": [[amount]]})
     if data:
         service.spreadsheets().values().batchUpdate(spreadsheetId=spreadsheet_id, body={
             "valueInputOption": "RAW", "data": data}).execute()
+    if formulas:  # 金額是「=可提領餘額+待撥款」公式
+        service.spreadsheets().values().batchUpdate(spreadsheetId=spreadsheet_id, body={
+            "valueInputOption": "USER_ENTERED", "data": formulas}).execute()
     return len(balances)

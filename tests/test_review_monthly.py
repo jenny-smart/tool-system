@@ -89,3 +89,15 @@ def test_review_two_percent_label_and_clear_related_fee():
     assert cells["CD24"] == [[5]] and not any("2%" in s for s in skipped)  # 2% 那格是 0.02
     assert cells["CD26:CH26"] == [[""] * 5]  # 相關費用空白
     assert "CD40" not in cells and cells["CE40"] == [["179340"]]  # 台北還沒查不寫 0
+
+
+def test_review_keeps_balance_formula():
+    raw = [["", "台北", "台中", "桃園", "新竹", "高雄", "ALL"], ["日期", "2026/11/30"],
+           ["藍新帳務日期", "2026-12-01 01:05:00"], ["藍新帳務金額", 505484]]
+    formulas = [r[:] for r in raw]
+    formulas[3] = ["藍新帳務金額", "=421184+84300"]
+    cash = rm.cash_gap_values(raw)
+    rm.keep_formulas(cash, rm.cash_gap_values(formulas))
+    data, _ = rm.build_block_updates("現金缺口", date(2026, 11, 30), [], cash, [], "2026/11")
+    cells = {d["range"].split("!")[1]: d["values"][0][0] for d in data}
+    assert cells[f"{rm.column_letter(rm.block_start(11) + 1)}40"] == "=421184+84300"
