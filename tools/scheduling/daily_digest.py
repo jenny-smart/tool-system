@@ -275,9 +275,10 @@ def result_lines(rec: Record) -> list[str]:
 
 
 def failure_text(rec: Record) -> str:
+    # 「原因：…」「失敗：…」是財務排程失敗時印的結果摘要（tools/scheduled_finance/runner.py 的 📋 行）
     reasons = [ln.lstrip("❌ ").strip() for ln in result_lines(rec)
-               if ln.startswith("❌") and "Process completed" not in ln and "執行失敗：" not in ln
-               and "本次" not in ln]
+               if ln.startswith(("❌", "原因：", "失敗：")) and "Process completed" not in ln
+               and "執行失敗：" not in ln and "本次" not in ln]
     when = (record_slot(rec) or rec.start).strftime("%H:%M")
     name = rec.title.replace("【排程】", "").replace("❌ 失敗", "").replace("❌", "").strip()
     link = _GITHUB_RE.search(rec.text)

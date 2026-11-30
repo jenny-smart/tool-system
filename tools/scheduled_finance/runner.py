@@ -606,19 +606,11 @@ def summarize_failure(lines: list[str]) -> list[str]:
 
 
 def notify_failure(target: str, today: date) -> None:
-    """排程失敗就在 Jenny 行事曆建提醒（2026-12-01 儲值金完整流程失敗卻沒人知道）。
-    內容只寫結果（失敗項目＋原因），不貼 log；同一天同一個排程只留最新一則。"""
-    name = job_name(target)
+    """排程失敗：印「📋 」結果摘要行（失敗項目＋原因），【排程】紀錄只記這幾行、不貼 log，
+    晚上的【每日統整】「失敗與警告」會列出來（2026-12-01 Jenny：不另建提醒行事曆）。"""
     lines = [line for line in LOG_TAIL if line.strip()]
-    results = summarize_failure(lines)
-    for line in results:  # 排程記行事曆（tools/scheduling/calendar_record.py）只取 📋 開頭的結果行
+    for line in summarize_failure(lines):  # 排程記行事曆（tools/scheduling/calendar_record.py）只取 📋 開頭的結果行
         print(f"{RESULT_MARK}{line}", flush=True)
-    body = "\n".join([f"{today:%Y/%m/%d}「{name}」執行失敗", "", *results, "",
-                      "處理：到 Tools App 補跑這個功能（或月初頁盤點後執行）。"])
-    try:
-        remind(f"【排程失敗】{name}", body, f"【排程失敗】{name}")
-    except Exception as exc:
-        log(f"⚠️ 建立排程失敗提醒也失敗：{exc}")
 
 if __name__ == "__main__":
     sys.exit(main())

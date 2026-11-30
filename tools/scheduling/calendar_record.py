@@ -261,36 +261,6 @@ def build_event(rule: ss.Rule, run: dict, slot: str, repo: str, jobs: list[dict]
     }
 
 
-# 2026-12-01 Jenny：所有排程異常都要提醒——失敗／逾時／取消，或結果有 ❌ 的，另在 Jenny 行事曆建會跳通知的
-# 「【排程失敗】功能名稱」（標題跟 tools/scheduled_finance/runner.py 的失敗提醒一樣，同一天只留最新一則，不會重複）。
-ALERT_PREFIX = "【排程失敗】"
-ALERT_CALENDAR_ID = RECORD_CALENDAR_ID
-_ABNORMAL = {"failure", "timed_out", "startup_failure", "cancelled", "action_required"}
-
-
-def is_abnormal(run: dict, results: list[str]) -> bool:
-    return run.get("conclusion") in _ABNORMAL or any(str(t).startswith("❌") for t in results or [])
-
-
-def alert_body(rule: ss.Rule, run: dict, slot: str, results: list[str], jobs: list[dict]) -> str:
-    mark = CONCLUSION_MARK.get(run.get("conclusion") or "", "❌ 異常")
-    lines = [f"{_slot_text(slot)}「{rule.name}」{mark.replace('✅', '').strip() or '❌ 異常'}", ""]
-    lines += results or failed_steps(jobs) or ["（程式沒有印出結果訊息，詳見 GitHub 執行紀錄）"]
-    lines += ["", "處理：到 Tools App 補跑這個功能（或月初頁盤點後執行）。"]
-    if run.get("html_url"):
-        lines.append(f"GitHub：{run['html_url']}")
-    return "\n".join(lines)
-
-
-def send_alert(title: str, body: str) -> None:
-    from tools.orders_system import calendar_notify
-
-    calendar_notify.create_notify_event(summary=title, description=body,
-                                        start=dt.datetime.now(TZ) + dt.timedelta(minutes=15),
-                                        calendar_id=ALERT_CALENDAR_ID, attendee="", reminder_minutes=[10, 0],
-                                        replace_prefix=title)
-
-
 def run_id(repo: str, run: dict) -> str:
     return f"{repo or os.environ.get('GITHUB_REPOSITORY', '')}#{run.get('id')}"
 
@@ -366,7 +336,7 @@ def run_results(jobs: list[dict], repo: str, fetch_log: Callable = fetch_job_log
 
 def record(now: Optional[dt.datetime] = None, rules: Optional[list[ss.Rule]] = None, api: Callable = github_api,
            service=None, calendar_id: str = "", log: Callable[[str], None] = print,
-           fetch_log: Callable = fetch_job_log, alert: Callable[[str, str], None] = None) -> int:
+           fetch_log: Callable = fetch_job_log) -> int:
     now = (now or dt.datetime.now(TZ)).astimezone(TZ)
     since = now - dt.timedelta(hours=LOOKBACK_HOURS)
     if rules is None:
@@ -413,13 +383,6 @@ def record(now: Optional[dt.datetime] = None, rules: Optional[list[ss.Rule]] = N
         done.add(rid)
         count += 1
         log(f"已在 {cal_id} 行事曆記錄：{body['summary']}")
-        if is_abnormal(run, results):
-            title = f"{ALERT_PREFIX}{rule.name}"
-            try:
-                (alert or send_alert)(title, alert_body(rule, run, slot, results, jobs))
-                log(f"已建立提醒：{title}")
-            except Exception as exc:
-                log(f"::warning::完成記行事曆：{title} 提醒建立失敗：{exc}")
     return count
 
 
