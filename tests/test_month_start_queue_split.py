@@ -85,14 +85,15 @@ def test_runner_installs_google_retry(monkeypatch):
     assert calls == ["gspread", "api"]
 
 
-def test_failed_job_creates_reminder(monkeypatch):
+def test_failed_job_prints_result_summary_without_calendar_reminder(monkeypatch, capsys):
+    """2026-12-01 Jenny：失敗不另建提醒行事曆；印 📋 結果行給【排程】紀錄與【每日統整】用。"""
     import pytest
     import services.google_api_retry as retry
 
     monkeypatch.setattr(retry, "install_gspread_retry", lambda: None)
     monkeypatch.setattr(retry, "install_googleapiclient_retry", lambda: None)
     reminders = []
-    monkeypatch.setattr(runner, "remind", lambda title, body, prefix: reminders.append((title, body)))
+    monkeypatch.setattr(runner, "remind", lambda *a, **k: reminders.append(a))
 
     def boom(today):
         runner.log("❌ 公式套用失敗：APIError 429")
@@ -100,13 +101,9 @@ def test_failed_job_creates_reminder(monkeypatch):
     monkeypatch.setattr(runner, "run_vip_full_pipeline", boom)
     with pytest.raises(RuntimeError):
         runner.main(["vip_full_pipeline", "--date", "2026-12-01"])
-    assert reminders and reminders[0][0] == "【排程失敗】【儲值金】完整流程" and "429" in reminders[0][1]
-    reminders.clear()
-    monkeypatch.setattr(runner, "run_cash_gap", lambda today: 1)
-    assert runner.main(["cash_gap", "--date", "2026-12-01"]) == 1 and len(reminders) == 1
-    monkeypatch.setattr(runner, "run_cash_gap", lambda today: 0)
-    reminders.clear()
-    assert runner.main(["cash_gap", "--date", "2026-12-01"]) == 0 and reminders == []
+    out = capsys.readouterr().out
+    assert "📋 原因：Google 每分鐘讀寫上限（429）" in out and "📋 失敗：公式套用失敗" in out
+    assert reminders == []
 
 
 def test_calendar_record_uses_result_summary_lines():

@@ -861,7 +861,7 @@ def build_notify_popup(params: dict[str, Any]) -> list[str]:
     return [sys.executable, "-m", "tools.notify_popup", "--title", title,
             "--message", str(params.get("message") or ""),
             "--system", str(params.get("system") or ""), "--function", str(params.get("function") or ""),
-            "--scan", str(params.get("scan") or "")]
+            "--scan", str(params.get("scan") or ""), "--alert-id", str(params.get("alert_id") or "")]
 
 
 def build_git_pull(_params: dict[str, Any]) -> list[str]:

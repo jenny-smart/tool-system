@@ -426,6 +426,7 @@ def _flag_discrepancies(area: str) -> dict[str, int]:
     n_values: list[list[str]] = []
     flagged = 0
     checked = 0
+    flagged_names: list[str] = []
 
     for i in range(total_rows):
         row = values[i + 1] if i + 1 < len(values) else []
@@ -449,6 +450,7 @@ def _flag_discrepancies(area: str) -> dict[str, int]:
             if b_num != expected:
                 mark = "X"
                 flagged += 1
+                flagged_names.append(f"{str(_cell(row, COL_A) or '').strip()}（第 {i + 2} 列）")
 
         n_values.append([mark])
 
@@ -460,7 +462,33 @@ def _flag_discrepancies(area: str) -> dict[str, int]:
         body={"values": n_values},
     ).execute()
 
-    return {"flagged": flagged, "checked": checked}
+    return {"flagged": flagged, "checked": checked, "names": flagged_names}
+
+
+def duplicate_refunds(values: list[list[object]]) -> list[str]:
+    """U 欄各月備註（上課／退還／已退／不退：姓名/姓名＋共N人），同一類同一個人只能出現一次。
+    2026-12-01 Jenny：已退有人 8 月出現過、11 月又被誤填一次，比對金額才對不起來；四類都不該重複。"""
+    seen: dict[tuple[str, str], list[str]] = {}
+    order: list[tuple[str, str]] = []
+    for i, row in enumerate(values[1:], start=2):
+        parsed = _parse_note(str(_cell(row, COL_U) or ""))
+        if not parsed:
+            continue
+        type_, names = parsed
+        where = _period_of_row(row) or f"U{i}"
+        for name in names:
+            key = (type_, name)
+            if key not in seen:
+                seen[key] = []
+                order.append(key)
+            seen[key].append(where)
+    return [f"{name} {type_}重複：{'、'.join(seen[(type_, name)])}（同一人只能出現一次，請確認哪個月是誤填）"
+            for type_, name in order if len(seen[(type_, name)]) > 1]
+
+
+def find_duplicate_refunds(area: str) -> list[str]:
+    spreadsheet_id, title = resolve_report_location(DEPOSIT_REPORT_TYPE, area)
+    return duplicate_refunds(_read_values(spreadsheet_id, title))
 
 
 # ── 統計月份版（2026-11 Jenny：不用列號，改用統計月份；每月 1 日排程更新前月＋當月）──────────
@@ -591,7 +619,11 @@ def run_monthly(area: str, today=None, log=print) -> list[str]:
     f = flag_discrepancies(area)
     log(f"【{area}】比對異常：檢查 {f['checked']} 人，N 欄標記 {f['flagged']} 筆")
     if f["flagged"]:
-        problems.append(f"{area} N 欄異常 {f['flagged']} 筆")
+        names = f.get("names") or []
+        problems.append(f"{area} N 欄異常 {f['flagged']} 筆" + (f"：{'、'.join(names[:10])}" if names else ""))
+    for dup in find_duplicate_refunds(area):
+        log(f"⚠️ 【{area}】{dup}")
+        problems.append(f"{area} {dup}")
     b = check_balance(area, current)
     if b["equal"]:
         log(f"【{area}】第 {b['row']} 列 Y 欄 {b['y']:,.0f} ＝ B1 ✓")

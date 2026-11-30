@@ -243,3 +243,12 @@ def test_registered_in_schedule_settings():
     row = next(r for r in ss.DEFAULT_ROWS if r[1] == "daily_digest")
     assert row[3] == "19:00" and row[4] == "每日"
     assert "daily_digest" in cr.SELF_RECORDED_KEYS
+
+
+def test_failure_text_uses_result_summary_lines():
+    """財務排程失敗印的「原因：／失敗：」摘要要出現在每日統整的失敗原因。"""
+    rec = dd.to_record(ev("f1", "【排程】【儲值金】完整流程 ❌ 失敗", "00:48",
+                          "執行結果：\n原因：Google 每分鐘讀寫上限（429）\n失敗：公式套用失敗\n\n"
+                          "❌ 失敗　vip_full_pipeline（tool-system）\n排程時段：2026-12-01 00:40"))
+    text = dd.failure_text(rec)
+    assert "原因：Google 每分鐘讀寫上限（429）；失敗：公式套用失敗" in text

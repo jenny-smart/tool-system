@@ -205,3 +205,4 @@ def test_result_lines_prefer_one_line_per_region():
     assert cr.result_lines(log) == [
         "台北／客人備註：貼入 6 筆（符合 6 筆）", "台北／客服備註：貼入 8 筆（符合 8 筆）",
         "台中／客人備註：貼入 1 筆（符合 1 筆）", "台中／客服備註：沒有資料", "⚠️ 記入行事曆失敗：HttpError 404"]
+

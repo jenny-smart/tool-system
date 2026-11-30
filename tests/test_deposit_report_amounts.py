@@ -112,7 +112,7 @@ class DepositReportAmountTests(unittest.TestCase):
         with sheet_patches[0], sheet_patches[1], sheet_patches[2]:
             result = deposit_report._flag_discrepancies("台中")
 
-        self.assertEqual(result, {"flagged": 0, "checked": 1})
+        self.assertEqual(result, {"flagged": 0, "checked": 1, "names": []})
 
     def test_taipei_discrepancy_still_expects_2000(self):
         year = datetime.now(deposit_report.TW_TZ).year
@@ -122,8 +122,26 @@ class DepositReportAmountTests(unittest.TestCase):
         with sheet_patches[0], sheet_patches[1], sheet_patches[2]:
             result = deposit_report._flag_discrepancies("台北")
 
-        self.assertEqual(result, {"flagged": 1, "checked": 1})
+        self.assertEqual(result, {"flagged": 1, "checked": 1, "names": ["王小明（第 2 列）"]})
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_duplicate_refunds_flags_any_type_repeated_in_u_notes():
+    """2026-12-01 Jenny：U 欄上課／退還／已退／不退，同一人同一類都不該重複。"""
+    def row(note, period):
+        r = [""] * 26
+        r[20], r[21] = note, period
+        return r
+    values = [[""] * 26,
+              row("已退：甲/乙＋共2人", "202608已退"),
+              row("上課：丙/丁＋共2人", "202609上課"),
+              row("已退：戊/甲＋共2人", "202611已退"),   # 甲 8 月已退過
+              row("上課：丁/丁＋共2人", "202610上課"),   # 丁 9 月上課過，10 月又出現兩次
+              row("退還：乙＋共1人", "202610退還")]      # 不同類不算
+    found = deposit_report.duplicate_refunds(values)
+    assert found[0].startswith("甲 已退重複：202608、202611")
+    assert found[1].startswith("丁 上課重複：202609、202610、202610")
+    assert len(found) == 2
