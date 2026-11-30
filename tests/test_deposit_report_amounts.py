@@ -129,18 +129,19 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_duplicate_refunds_flags_same_person_refunded_twice():
-    """2026-12-01 Jenny：8 月已退的人，11 月又被誤填一次已匯款 → 金額對不起來。"""
-    header = [""] * 14
-    def row(name, f="", g="", c="2026/7/1"):
-        r = [""] * 14
-        r[0], r[2], r[5], r[6] = name, c, f, g
+def test_duplicate_refunds_flags_any_type_repeated_in_u_notes():
+    """2026-12-01 Jenny：U 欄上課／退還／已退／不退，同一人同一類都不該重複。"""
+    def row(note, period):
+        r = [""] * 26
+        r[20], r[21] = note, period
         return r
-    values = [header,
-              row("甲", "2026/8/10已匯款"), row("甲", "2026/11/3已匯款", c=""),  # 誤多一列（沒有上課日）
-              row("乙", "2026/8/10已匯款", "2026/11/3已匯款"),                  # 同一列 F、G 兩個月
-              row("丙", "2026/11/3已匯款"),                                     # 正常
-              row("丁", "2025/3/1已匯款", c="2025/1/1"), row("丁", "2026/9/1已匯款")]  # 兩次上課各退一次
+    values = [[""] * 26,
+              row("已退：甲/乙＋共2人", "202608已退"),
+              row("上課：丙/丁＋共2人", "202609上課"),
+              row("已退：戊/甲＋共2人", "202611已退"),   # 甲 8 月已退過
+              row("上課：丁/丁＋共2人", "202610上課"),   # 丁 9 月上課過，10 月又出現兩次
+              row("退還：乙＋共1人", "202610退還")]      # 不同類不算
     found = deposit_report.duplicate_refunds(values)
-    assert [f.split("：")[0] for f in found] == ["甲 已退重複", "乙 已退重複"]
-    assert found[0].startswith("甲 已退重複：2026/08、2026/11")
+    assert found[0].startswith("甲 已退重複：202608、202611")
+    assert found[1].startswith("丁 上課重複：202609、202610、202610")
+    assert len(found) == 2

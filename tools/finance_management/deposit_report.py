@@ -466,28 +466,24 @@ def _flag_discrepancies(area: str) -> dict[str, int]:
 
 
 def duplicate_refunds(values: list[list[object]]) -> list[str]:
-    """同一個人的「已退（已匯款）」或「不退」出現在不同月份＝多算一次支出（Y≠B1）。
-    2026-12-01 Jenny：8 月已退的人，11 月又被誤填一次已匯款，比對金額才對不起來。"""
-    months: dict[tuple[str, str], list[str]] = {}
-    deposits: dict[str, int] = {}  # 同名有幾列有上課日（收過幾次押金）；退的月份比這個多才算重複
-    for row in values[1:]:
-        name = str(_cell(row, COL_A) or "").strip()
-        if not name:
+    """U 欄各月備註（上課／退還／已退／不退：姓名/姓名＋共N人），同一類同一個人只能出現一次。
+    2026-12-01 Jenny：已退有人 8 月出現過、11 月又被誤填一次，比對金額才對不起來；四類都不該重複。"""
+    seen: dict[tuple[str, str], list[str]] = {}
+    order: list[tuple[str, str]] = []
+    for i, row in enumerate(values[1:], start=2):
+        parsed = _parse_note(str(_cell(row, COL_U) or ""))
+        if not parsed:
             continue
-        if _LEADING_DATE_RE.match(str(_cell(row, COL_C) or "").strip()):
-            deposits[name] = deposits.get(name, 0) + 1
-        for col in (COL_F, COL_G):
-            match = _LEADING_DATE_RE.match(str(_cell(row, col) or "").strip())
-            if not match:
-                continue
-            ym = f"{int(match.group(1)):04d}/{int(match.group(2)):02d}"
-            for type_, word in (("已退", "已匯款"), ("不退", "不退")):
-                if word in match.group(4):
-                    found = months.setdefault((name, type_), [])
-                    if ym not in found:
-                        found.append(ym)
-    return [f"{name} {type_}重複：{'、'.join(sorted(yms))}（同一人只能退一次，請確認哪個月是誤填）"
-            for (name, type_), yms in months.items() if len(yms) > max(deposits.get(name, 0), 1)]
+        type_, names = parsed
+        where = _period_of_row(row) or f"U{i}"
+        for name in names:
+            key = (type_, name)
+            if key not in seen:
+                seen[key] = []
+                order.append(key)
+            seen[key].append(where)
+    return [f"{name} {type_}重複：{'、'.join(seen[(type_, name)])}（同一人只能出現一次，請確認哪個月是誤填）"
+            for type_, name in order if len(seen[(type_, name)]) > 1]
 
 
 def find_duplicate_refunds(area: str) -> list[str]:
