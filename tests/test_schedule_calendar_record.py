@@ -205,3 +205,31 @@ def test_result_lines_prefer_one_line_per_region():
     assert cr.result_lines(log) == [
         "台北／客人備註：貼入 6 筆（符合 6 筆）", "台北／客服備註：貼入 8 筆（符合 8 筆）",
         "台中／客人備註：貼入 1 筆（符合 1 筆）", "台中／客服備註：沒有資料", "⚠️ 記入行事曆失敗：HttpError 404"]
+
+
+def test_abnormal_run_sends_alert(monkeypatch):
+    """2026-12-01 Jenny：所有排程異常都要提醒（失敗／逾時，或結果有 ❌）。"""
+    monkeypatch.setenv("GITHUB_REPOSITORY", "jenny-smart/tool-system")
+    monkeypatch.setenv("GH_TOKEN", "t")
+    rules = [_rule("notify", "寄送日排程結果通知"), _rule("schedule_report", "日報")]
+    runs = {("", "scheduled_daily.yml"): [_run(1, "cloud-20261116T0700-notify", "failure"),
+                                          _run(2, "cloud-20261116T0100-schedule_report")]}
+
+    def api(path, repo="", token=""):
+        if "/jobs" in path:
+            return {"jobs": [{"id": 5, "name": "run", "conclusion": "failure", "steps": []}]}
+        name = path.split("/actions/workflows/")[1].split("/runs")[0]
+        return {"workflow_runs": runs.get((repo, name), [])}
+
+    service = MagicMock()
+    service.events.return_value.list.return_value.execute.return_value = {"items": []}
+    alerts = []
+    logs = {1: "2026-11-16T00:00:00Z ❌ 寄信失敗：SMTP\n", 2: "2026-11-16T00:00:00Z ✅ 日報完成\n"}
+    count = cr.record(now=NOW, rules=rules, api=api, service=service, calendar_id="x", log=lambda _t: None,
+                      fetch_log=lambda job_id, repo="", token="": logs.pop(min(logs)),
+                      alert=lambda title, body: alerts.append((title, body)))
+    assert count == 2
+    assert [a[0] for a in alerts] == ["【排程失敗】寄送日排程結果通知"]
+    assert "❌ 寄信失敗：SMTP" in alerts[0][1] and "Tools App 補跑" in alerts[0][1]
+    assert cr.is_abnormal({"conclusion": "success"}, ["❌ 公式套用失敗"])
+    assert not cr.is_abnormal({"conclusion": "success"}, ["⚠️ 缺少寄信設定"])

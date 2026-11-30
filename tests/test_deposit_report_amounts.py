@@ -112,7 +112,7 @@ class DepositReportAmountTests(unittest.TestCase):
         with sheet_patches[0], sheet_patches[1], sheet_patches[2]:
             result = deposit_report._flag_discrepancies("台中")
 
-        self.assertEqual(result, {"flagged": 0, "checked": 1})
+        self.assertEqual(result, {"flagged": 0, "checked": 1, "names": []})
 
     def test_taipei_discrepancy_still_expects_2000(self):
         year = datetime.now(deposit_report.TW_TZ).year
@@ -122,8 +122,25 @@ class DepositReportAmountTests(unittest.TestCase):
         with sheet_patches[0], sheet_patches[1], sheet_patches[2]:
             result = deposit_report._flag_discrepancies("台北")
 
-        self.assertEqual(result, {"flagged": 1, "checked": 1})
+        self.assertEqual(result, {"flagged": 1, "checked": 1, "names": ["王小明（第 2 列）"]})
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_duplicate_refunds_flags_same_person_refunded_twice():
+    """2026-12-01 Jenny：8 月已退的人，11 月又被誤填一次已匯款 → 金額對不起來。"""
+    header = [""] * 14
+    def row(name, f="", g="", c="2026/7/1"):
+        r = [""] * 14
+        r[0], r[2], r[5], r[6] = name, c, f, g
+        return r
+    values = [header,
+              row("甲", "2026/8/10已匯款"), row("甲", "2026/11/3已匯款", c=""),  # 誤多一列（沒有上課日）
+              row("乙", "2026/8/10已匯款", "2026/11/3已匯款"),                  # 同一列 F、G 兩個月
+              row("丙", "2026/11/3已匯款"),                                     # 正常
+              row("丁", "2025/3/1已匯款", c="2025/1/1"), row("丁", "2026/9/1已匯款")]  # 兩次上課各退一次
+    found = deposit_report.duplicate_refunds(values)
+    assert [f.split("：")[0] for f in found] == ["甲 已退重複", "乙 已退重複"]
+    assert found[0].startswith("甲 已退重複：2026/08、2026/11")

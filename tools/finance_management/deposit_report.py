@@ -426,6 +426,7 @@ def _flag_discrepancies(area: str) -> dict[str, int]:
     n_values: list[list[str]] = []
     flagged = 0
     checked = 0
+    flagged_names: list[str] = []
 
     for i in range(total_rows):
         row = values[i + 1] if i + 1 < len(values) else []
@@ -449,6 +450,7 @@ def _flag_discrepancies(area: str) -> dict[str, int]:
             if b_num != expected:
                 mark = "X"
                 flagged += 1
+                flagged_names.append(f"{str(_cell(row, COL_A) or '').strip()}（第 {i + 2} 列）")
 
         n_values.append([mark])
 
@@ -460,7 +462,37 @@ def _flag_discrepancies(area: str) -> dict[str, int]:
         body={"values": n_values},
     ).execute()
 
-    return {"flagged": flagged, "checked": checked}
+    return {"flagged": flagged, "checked": checked, "names": flagged_names}
+
+
+def duplicate_refunds(values: list[list[object]]) -> list[str]:
+    """同一個人的「已退（已匯款）」或「不退」出現在不同月份＝多算一次支出（Y≠B1）。
+    2026-12-01 Jenny：8 月已退的人，11 月又被誤填一次已匯款，比對金額才對不起來。"""
+    months: dict[tuple[str, str], list[str]] = {}
+    deposits: dict[str, int] = {}  # 同名有幾列有上課日（收過幾次押金）；退的月份比這個多才算重複
+    for row in values[1:]:
+        name = str(_cell(row, COL_A) or "").strip()
+        if not name:
+            continue
+        if _LEADING_DATE_RE.match(str(_cell(row, COL_C) or "").strip()):
+            deposits[name] = deposits.get(name, 0) + 1
+        for col in (COL_F, COL_G):
+            match = _LEADING_DATE_RE.match(str(_cell(row, col) or "").strip())
+            if not match:
+                continue
+            ym = f"{int(match.group(1)):04d}/{int(match.group(2)):02d}"
+            for type_, word in (("已退", "已匯款"), ("不退", "不退")):
+                if word in match.group(4):
+                    found = months.setdefault((name, type_), [])
+                    if ym not in found:
+                        found.append(ym)
+    return [f"{name} {type_}重複：{'、'.join(sorted(yms))}（同一人只能退一次，請確認哪個月是誤填）"
+            for (name, type_), yms in months.items() if len(yms) > max(deposits.get(name, 0), 1)]
+
+
+def find_duplicate_refunds(area: str) -> list[str]:
+    spreadsheet_id, title = resolve_report_location(DEPOSIT_REPORT_TYPE, area)
+    return duplicate_refunds(_read_values(spreadsheet_id, title))
 
 
 # ── 統計月份版（2026-11 Jenny：不用列號，改用統計月份；每月 1 日排程更新前月＋當月）──────────
@@ -591,7 +623,11 @@ def run_monthly(area: str, today=None, log=print) -> list[str]:
     f = flag_discrepancies(area)
     log(f"【{area}】比對異常：檢查 {f['checked']} 人，N 欄標記 {f['flagged']} 筆")
     if f["flagged"]:
-        problems.append(f"{area} N 欄異常 {f['flagged']} 筆")
+        names = f.get("names") or []
+        problems.append(f"{area} N 欄異常 {f['flagged']} 筆" + (f"：{'、'.join(names[:10])}" if names else ""))
+    for dup in find_duplicate_refunds(area):
+        log(f"⚠️ 【{area}】{dup}")
+        problems.append(f"{area} {dup}")
     b = check_balance(area, current)
     if b["equal"]:
         log(f"【{area}】第 {b['row']} 列 Y 欄 {b['y']:,.0f} ＝ B1 ✓")
