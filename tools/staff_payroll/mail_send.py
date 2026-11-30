@@ -321,13 +321,31 @@ def sender_mailbox() -> str:
     return (_oauth_value("STAFF_PAYROLL_GMAIL_MAILBOX") or DEFAULT_MAILBOX).strip()
 
 
+def _secret_table(name: str) -> Dict[str, dict]:
+    """Streamlit secrets 寫成 TOML 表格（[REGION_GMAIL_TOKENS] 或 inline table）時，st.secrets 回傳的是 dict。"""
+    try:
+        import streamlit as st
+
+        value = st.secrets.get(name)
+    except Exception:
+        return {}
+    if value and not isinstance(value, str) and hasattr(value, "items"):
+        return {str(k): (dict(v) if hasattr(v, "items") else v) for k, v in value.items()}
+    return {}
+
+
 def _load_gmail_tokens() -> Dict[str, dict]:
     from tools.common.google_auth import _oauth_value
 
+    for name in ("STAFF_PAYROLL_GMAIL_TOKENS", "REGION_GMAIL_TOKENS"):
+        table = _secret_table(name)
+        if table:
+            return table
     raw = _oauth_value("STAFF_PAYROLL_GMAIL_TOKENS") or _oauth_value("REGION_GMAIL_TOKENS")
     if not raw:
-        raise RuntimeError("找不到 Gmail 授權（REGION_GMAIL_TOKENS）。請用 scripts/get_gmail_token.py "
-                           "登入寄件信箱授權後，把 JSON 貼到 Streamlit secrets。")
+        raise RuntimeError("tool-system 的 Streamlit secrets 沒有 REGION_GMAIL_TOKENS（Gmail 寄件授權）。"
+                           "請先授權寄件信箱，把印出的 JSON 加到「tool-system」這個 app 的 secrets"
+                           "（salary-system 的 secrets 是另一份，不會共用），存檔後重新整理再試。")
     try:
         tokens = json.loads(raw)
     except json.JSONDecodeError as exc:
