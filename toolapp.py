@@ -4004,6 +4004,7 @@ SYSTEM_FUNCTIONS_BY_TYPE = {
         "內勤結算",
         "內勤PDF產出",
         "內勤薪資單通知信",
+        "內勤薪資單寄信",
         "內勤元大帳戶",
     ],
     "new_year_rollover": list(NEW_YEAR_FUNCTION_ROWS) + [NEW_YEAR_CONSOLE_FUNCTION, YEAR_ROOT_CHECK_FUNCTION],
@@ -5603,6 +5604,16 @@ with date_col:
             label_visibility="collapsed",
             key="staff_payroll_period",
         )
+        if selected_function == "內勤薪資單寄信":
+            st.caption(
+                "用 Gmail 寄出「YYYY內勤薪資名冊》YYYYMM」分頁 F 欄（發送時間）空白的列，已寄過的不重寄。"
+                "寄出前會逐列核對 Email、主旨、連結檔名都是 B 欄同一人、本月、該地區，任何一列不符就整批不寄。"
+            )
+            st.text_input(
+                "測試收件信箱（填了只寄第一封測試信到這裡：同樣核對、同樣內容，只差主旨加【測試】、不寄給員工、不寫回名冊）",
+                key="staff_payroll_test_to",
+            )
+            st.checkbox("✅ 我已確認名單與內容，要正式寄出", key="staff_payroll_send_confirm")
 
     else:
         st.markdown('<div class="field-label">📆 執行日期區間</div>', unsafe_allow_html=True)
@@ -6859,6 +6870,28 @@ if run_clicked:
                     if warnings:
                         message += "｜" + "；".join(warnings)
                     _log_staff_payroll("警告" if warnings else "成功", message)
+
+                elif selected_function == "內勤薪資單寄信":
+                    from tools.staff_payroll import mail_send
+
+                    test_to = str(st.session_state.get("staff_payroll_test_to", "") or "").strip()
+                    if not test_to and not st.session_state.get("staff_payroll_send_confirm"):
+                        raise RuntimeError("尚未勾選「我已確認名單與內容，要正式寄出」，未寄出任何信"
+                                           "（要先測試請填「測試收件信箱」）")
+                    result = mail_send.run_mail_send(
+                        drive, sheets, run_areas, ym, test_to=test_to,
+                        log=lambda m: add_log(m, "error" if m.startswith("❌") else
+                                              "warning" if m.startswith("⚠️") else
+                                              "success" if m.startswith("✅") else "info"),
+                    )
+                    if result["test"]:
+                        _log_staff_payroll("成功", f"測試信 → {test_to}（{result['test_name'] or '無待寄'}）")
+                    else:
+                        message = (f"寄出 {result['sent']}｜略過 {result['skipped']}｜"
+                                   f"失敗 {len(result['failed'])}／共 {result['total']}")
+                        _log_staff_payroll("警告" if result["failed"] else "成功", message)
+                        if result["failed"]:
+                            add_log(f"⚠️ {len(result['failed'])} 封寄送失敗，見名冊 G 欄，重新執行會只重寄失敗的", "warning")
 
                 else:
                     add_log(f"未知功能：{selected_function}", "warning")

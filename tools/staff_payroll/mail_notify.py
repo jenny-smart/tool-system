@@ -3,7 +3,7 @@
 
 根目錄》YYYY薪資》YYYY內勤薪資名冊
 
-這支程式只整理名冊／收件清單，不寄信；寄信是另一套機制觸發（跟這支程式無關）。
+這支程式只整理名冊／收件清單，不寄信；寄信用「內勤薪資單寄信」（mail_send.py，Gmail 直接寄出）。
 
 流程：
 1. mail 工作表 A2:An：依序把「台北」「桃園」員工個資 J欄=='Y' 的內勤員工姓名接起來
@@ -33,12 +33,23 @@ from typing import Dict, List
 import gspread
 
 from services.google_drive import DriveService
-from services.google_sheets import SheetsService
+from services.google_sheets import SheetsService, rowcol_to_a1
 
 from . import AREAS, roster_sheet_name, yyyymm_to_year
 from ._shared import EMPLOYEE_WS, PAYROLL_WS, open_area_summary as _open_area_summary, open_year_folder
 
 MAIL_WS = "mail"
+STATUS_RANGE = "F1:I"  # 內勤薪資單寄信寫入的狀態欄（mail_send.STATUS_COL～LAST_COL）
+
+
+def _guard_already_sent(month_ws) -> None:
+    """當月分頁已經有寄出紀錄（F 欄發送時間）就不重建：重排 B:D 會讓狀態對到別人。"""
+    sent = [v for v in month_ws.col_values(6)[1:] if str(v).strip()]
+    if sent:
+        raise RuntimeError(
+            f"「{month_ws.title}」分頁已有 {len(sent)} 列寄出紀錄，不重建名單（避免寄信狀態對錯人）。"
+            f"若確定要重建，請先手動清空該分頁 F:I。"
+        )
 
 
 def _open_roster(drive: DriveService, sheets: SheetsService, year: int):
@@ -139,8 +150,12 @@ def ensure_month_tab(sheets: SheetsService, roster_spreadsheet, yyyymm: str):
             ) from exc
 
         month_ws = roster_spreadsheet.duplicate_sheet(source_ws.id, new_sheet_name=yyyymm)
-        month_ws.delete_columns(6)  # F 欄：上個月的寄信狀態不該帶到新月份
+        # F:I 是寄信狀態（舊的 mail merge「Merge status」或內勤薪資單寄信的發送時間／狀態／threadId），
+        # 上個月的狀態不該帶到新月份，整塊清掉（含表頭，寄信時會重寫表頭）
+        month_ws.batch_clear([STATUS_RANGE])
         month_ws.update_acell("D1", yyyymm)
+    else:
+        _guard_already_sent(month_ws)
 
     sheets.clear_from_row(month_ws, start_row=2, start_col=2, end_col=3)  # 清空 B2:C
     return month_ws
@@ -163,7 +178,36 @@ def fill_month_tab_payroll_links(drive: DriveService, sheets: SheetsService, mon
         sheets.write_values(month_ws, start_row=row, start_col=4, values=[[area] for _ in rows])
         row += len(values)
         total += len(values)
+
+    fill_formulas(sheets, month_ws, last_row=total + 1)
     return total
+
+
+# A 欄 Email、E 欄主旨是公式（名冊既有分頁的寫法）；分頁裡讀不到公式時用這兩個預設值
+DEFAULT_FORMULAS = {
+    1: '=vlookup(B2,mail!A:B,2,false)',                      # A：用姓名查 mail 分頁的 Email
+    5: '=D$1&"檸檬家事服務_"&D2&"薪資單_"&B2',              # E：主旨 YYYYMM檸檬家事服務_地區薪資單_姓名
+}
+
+
+def fill_formulas(sheets: SheetsService, month_ws, last_row: int) -> None:
+    """
+    把 A2、E2 的公式複製到每一列（2～last_row），並清掉 last_row 以下殘留的 A、D、E。
+    複製上個月分頁時，公式只有上個月的列數；這個月人數變多時多出來的列會沒有 Email／主旨，
+    人數變少時下面會留著上個月多的公式列，所以每次都重新整理一次。
+    """
+    if last_row < 2:
+        return
+    for col, default in DEFAULT_FORMULAS.items():
+        cell = rowcol_to_a1(2, col)
+        formula = str(month_ws.acell(cell, value_render_option="FORMULA").value or "").strip()
+        if not formula.startswith("="):
+            formula = default
+        sheets.copy_formula_down(month_ws, start_row=2, col=col, last_row=last_row, formula_text=formula)
+
+    if month_ws.row_count > last_row:
+        start, end = last_row + 1, month_ws.row_count
+        month_ws.batch_clear([f"A{start}:A{end}", f"D{start}:E{end}"])
 
 
 def run_mail_notify(drive: DriveService, sheets: SheetsService, areas: List[str], yyyymm: str) -> dict:
