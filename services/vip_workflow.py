@@ -22,7 +22,7 @@ VIP 儲值金管理 workflow
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -168,6 +168,16 @@ SETTLEMENT_DATE_AREA = "台北"
 SETTLEMENT_DATE_CELL = "W1"
 YEAR_HEADER = "購買年份"
 YEAR_SCAN_RANGE = "A1:BZ40"
+
+
+def settlement_date(period: str, today: Optional[date] = None) -> str:
+    """結算日＝執行當天（台灣時間）；期別已經結束（例如 12/1 跑 202611）就用期別最後一天。
+    11/15 試跑 202611 → 2026/11/15；12/1 跑 202611 → 2026/11/30。"""
+    year, month = int(period[:4]), int(period[4:6])
+    month_end = date(year, month, calendar.monthrange(year, month)[1])
+    today = today or datetime.now(TW_TZ).date()
+    day = min(today, month_end)
+    return f"{day.year}/{day.month}/{day.day}"
 
 
 def col_letter(index: int) -> str:
@@ -351,16 +361,19 @@ class VipStoredValueWorkflow:
             self.execution_log.append(period, "複製期別檔案", "失敗", msg)
         return result
 
-    def prepare_settlement_sheets(self, period: str, summary) -> List[str]:
-        """彙整檔是複製上個月的：
-        1. 「台北儲值金結算」W1（結算日，其他地區與 VIP總表都參照它）改成這個期別的最後一天
-        2. 跨年度：各區「儲值金結算」購買年份（第 1 列 Z、AA…）沒有今年就新增一欄，複製前一欄的公式"""
-        year, month = int(period[:4]), int(period[4:6])
-        month_end = f"{year}/{month}/{calendar.monthrange(year, month)[1]}"
-        messages = []
+    def stamp_settlement_date(self, period: str, summary, today: Optional[date] = None) -> str:
+        """每次彙整都把「台北儲值金結算」W1 填成結算日（見 settlement_date）。"""
+        day = settlement_date(period, today)
         summary.worksheet(f"{SETTLEMENT_DATE_AREA}儲值金結算").update(
-            range_name=SETTLEMENT_DATE_CELL, values=[[month_end]], value_input_option="USER_ENTERED")
-        messages.append(f"{SETTLEMENT_DATE_AREA}儲值金結算 {SETTLEMENT_DATE_CELL} 改成 {month_end}")
+            range_name=SETTLEMENT_DATE_CELL, values=[[day]], value_input_option="USER_ENTERED")
+        return f"{SETTLEMENT_DATE_AREA}儲值金結算 {SETTLEMENT_DATE_CELL} 改成 {day}"
+
+    def prepare_settlement_sheets(self, period: str, summary, today: Optional[date] = None) -> List[str]:
+        """彙整檔是複製上個月的：
+        1. 「台北儲值金結算」W1（結算日，其他地區與 VIP總表都參照它）改成執行當天（期別結束後跑＝期別最後一天）
+        2. 跨年度：各區「儲值金結算」購買年份（第 1 列 Z、AA…）沒有今年就新增一欄，複製前一欄的公式"""
+        year = int(period[:4])
+        messages = [self.stamp_settlement_date(period, summary, today)]
         titles = {ws.title: ws for ws in summary.worksheets()}
         for area in AREAS:
             ws = titles.get(f"{area}儲值金結算")
@@ -916,6 +929,10 @@ class VipStoredValueWorkflow:
         self.execution_log.append(period, "計算", "開始", "")
         summary = self.get_monthly_summary(period)
         target_areas = self.resolve_target_areas(area)
+        try:  # 單獨重跑「套用公式」也要更新結算日（W1＝今天）
+            result.add_message(self.stamp_settlement_date(period, summary))
+        except Exception as exc:
+            result.add_error(f"儲值金結算日期設定失敗：{exc}")
 
         rows = self.formulas.read_enabled()
         if target_areas is not None:
