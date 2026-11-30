@@ -88,6 +88,7 @@ UI 操作順序：**選擇地區（全部或單一） → 選擇年月 YYYYMM �
 - 測試：填「測試收件信箱」→ 跟正式寄信同一個函式 `send_payslip_mails()`，同樣核對、同樣內文，只差收件人、主旨加【測試】、只寄第一封、不寫回
 - 正式寄出要勾「我已確認名單與內容，要正式寄出」
 - 寄件信箱預設 `salary.lemon@gmail.com`（secrets `STAFF_PAYROLL_GMAIL_MAILBOX` 可改）；授權 token 讀 secrets `REGION_GMAIL_TOKENS`（與 salary-system 同格式，可共用；也可另設 `STAFF_PAYROLL_GMAIL_TOKENS`），用 `scripts/get_gmail_token.py` 登入寄件信箱取得
+- 「內勤薪資單通知信」填完名單後，會把 A2（Email：`=vlookup(B2,mail!A:B,2,false)`）、E2（主旨）公式複製到每一列，並清掉最後一列以下殘留的 A、D、E（避免人數變多時新列沒有 Email／主旨）
 - 「內勤薪資單通知信」複製上月分頁時改成清空 F:I（原本刪 F 欄）；當月分頁已有寄出紀錄時不重建名單，避免狀態對錯人
 
 ### 4. 內勤元大帳戶（`yuanta_account.py`）— 已完成

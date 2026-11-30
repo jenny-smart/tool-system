@@ -33,7 +33,7 @@ from typing import Dict, List
 import gspread
 
 from services.google_drive import DriveService
-from services.google_sheets import SheetsService
+from services.google_sheets import SheetsService, rowcol_to_a1
 
 from . import AREAS, roster_sheet_name, yyyymm_to_year
 from ._shared import EMPLOYEE_WS, PAYROLL_WS, open_area_summary as _open_area_summary, open_year_folder
@@ -178,7 +178,36 @@ def fill_month_tab_payroll_links(drive: DriveService, sheets: SheetsService, mon
         sheets.write_values(month_ws, start_row=row, start_col=4, values=[[area] for _ in rows])
         row += len(values)
         total += len(values)
+
+    fill_formulas(sheets, month_ws, last_row=total + 1)
     return total
+
+
+# A 欄 Email、E 欄主旨是公式（名冊既有分頁的寫法）；分頁裡讀不到公式時用這兩個預設值
+DEFAULT_FORMULAS = {
+    1: '=vlookup(B2,mail!A:B,2,false)',                      # A：用姓名查 mail 分頁的 Email
+    5: '=D$1&"檸檬家事服務_"&D2&"薪資單_"&B2',              # E：主旨 YYYYMM檸檬家事服務_地區薪資單_姓名
+}
+
+
+def fill_formulas(sheets: SheetsService, month_ws, last_row: int) -> None:
+    """
+    把 A2、E2 的公式複製到每一列（2～last_row），並清掉 last_row 以下殘留的 A、D、E。
+    複製上個月分頁時，公式只有上個月的列數；這個月人數變多時多出來的列會沒有 Email／主旨，
+    人數變少時下面會留著上個月多的公式列，所以每次都重新整理一次。
+    """
+    if last_row < 2:
+        return
+    for col, default in DEFAULT_FORMULAS.items():
+        cell = rowcol_to_a1(2, col)
+        formula = str(month_ws.acell(cell, value_render_option="FORMULA").value or "").strip()
+        if not formula.startswith("="):
+            formula = default
+        sheets.copy_formula_down(month_ws, start_row=2, col=col, last_row=last_row, formula_text=formula)
+
+    if month_ws.row_count > last_row:
+        start, end = last_row + 1, month_ws.row_count
+        month_ws.batch_clear([f"A{start}:A{end}", f"D{start}:E{end}"])
 
 
 def run_mail_notify(drive: DriveService, sheets: SheetsService, areas: List[str], yyyymm: str) -> dict:

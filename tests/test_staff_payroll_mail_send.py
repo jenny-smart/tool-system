@@ -186,3 +186,36 @@ def test_month_tab_copy_clears_status_and_guards_resend():
     assert new.cleared == ["F1:I"] and new.acells == {"D1": "202612"}
     with pytest.raises(RuntimeError, match="寄出紀錄"):
         mail_notify.ensure_month_tab(Sheets(), book, "202611")
+
+
+def test_fill_formulas_copies_a_and_e_to_every_row_and_clears_below():
+    from tools.staff_payroll import mail_notify
+
+    class Cell:
+        def __init__(self, value):
+            self.value = value
+
+    class Ws:
+        row_count = 1000
+
+        def __init__(self):
+            self.cleared = []
+
+        def acell(self, cell, value_render_option=None):
+            return Cell({"A2": "=vlookup(B2,mail!A:B,2,false)", "E2": ""}[cell])
+
+        def batch_clear(self, ranges):
+            self.cleared.extend(ranges)
+
+    class Sheets:
+        def __init__(self):
+            self.copied = []
+
+        def copy_formula_down(self, ws, start_row, col, last_row, formula_text):
+            self.copied.append((col, last_row, formula_text))
+
+    ws, sheets = Ws(), Sheets()
+    mail_notify.fill_formulas(sheets, ws, last_row=15)
+    assert sheets.copied == [(1, 15, "=vlookup(B2,mail!A:B,2,false)"),
+                             (5, 15, mail_notify.DEFAULT_FORMULAS[5])]
+    assert ws.cleared == ["A16:A1000", "D16:E1000"]
