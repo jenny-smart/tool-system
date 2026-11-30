@@ -72,3 +72,14 @@ def test_revenue_reconcile_waits_for_newebpay_and_cetustek(monkeypatch):
     monkeypatch.setattr(revenue_batch, "run", lambda period, areas, steps, log=None: ran.append((period, areas)) or [])
     assert runner.run_revenue_reconcile(date(2026, 12, 1)) == 0
     assert ran == [("202611-2", ["台北"])]  # 台中缺藍新、桃園缺鯨躍；新竹已完成不重跑
+
+
+def test_runner_installs_google_retry(monkeypatch):
+    import services.google_api_retry as retry
+
+    calls = []
+    monkeypatch.setattr(retry, "install_gspread_retry", lambda: calls.append("gspread"))
+    monkeypatch.setattr(retry, "install_googleapiclient_retry", lambda: calls.append("api"))
+    monkeypatch.setattr(runner, "run_cash_gap", lambda today: 0)
+    assert runner.main(["cash_gap", "--date", "2026-12-01"]) == 0
+    assert calls == ["gspread", "api"]
