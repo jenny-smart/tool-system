@@ -1,0 +1,21 @@
+每月財務排程：month_start_queue_early｜執行日 2026-12-01
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+Google API 暫時失敗，準備重試（1/6）：<HttpError 429 when requesting https://sheets.googleapis.com/v4/spreadsheets/1hrcup-zsrDKwjde9Tgpes6Mu8x7WFGuPIW4w_AJQK-8/values/%27%E8%AB%8B%E6%AC%BE%E8%A8%98%E9%8C%84%27%21E%3AE?alt=json returned "Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.". Details: "[{'@type': 'type.googleapis.com/google.rpc.ErrorInfo', 'reason': 'RATE_LIMIT_EXCEEDED', 'domain': 'googleapis.com', 'metadata': {'quota_metric': 'sheets.googleapis.com/read_requests', 'service': 'sheets.googleapis.com', 'quota_unit': '1/min/{project}/{user}', 'quota_limit_value': '60', 'window_start_time': '1796079652', 'quota_location': 'global', 'consumer': 'projects/1042663213860', 'quota_limit': 'ReadRequestsPerMinutePerUser'}}, {'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Request a higher quota limit.', 'url': 'https://cloud.google.com/docs/quotas/help/request_increase'}]}]">
+Google API 暫時失敗，準備重試（2/6）：<HttpError 429 when requesting https://sheets.googleapis.com/v4/spreadsheets/1hrcup-zsrDKwjde9Tgpes6Mu8x7WFGuPIW4w_AJQK-8/values/%27%E8%AB%8B%E6%AC%BE%E8%A8%98%E9%8C%84%27%21E%3AE?alt=json returned "Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.". Details: "[{'@type': 'type.googleapis.com/google.rpc.ErrorInfo', 'reason': 'RATE_LIMIT_EXCEEDED', 'domain': 'googleapis.com', 'metadata': {'quota_metric': 'sheets.googleapis.com/read_requests', 'service': 'sheets.googleapis.com', 'quota_unit': '1/min/{project}/{user}', 'quota_limit_value': '60', 'window_start_time': '1796079652', 'quota_location': 'global', 'consumer': 'projects/1042663213860', 'quota_limit': 'ReadRequestsPerMinutePerUser'}}, {'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Request a higher quota limit.', 'url': 'https://cloud.google.com/docs/quotas/help/request_increase'}]}]">
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+已排入：藍新收退款＋發票＋帳務／台北、台中、桃園、新竹 → ea8c23b250f442e187a36cad87324dca
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+已排入：202611 鯨躍發票下載＋紙本／中獎更新＋台中統編PDF → cc19b72941864ec2915f9642f0e560a8
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+已排入：202611 全區現金缺口 → 6c2a4728bb444fb29821fa1edc4e86fd
+已在 c_a0817c73e9200275a30c8ef72e4c7716dec7a0c29e87abdd87395b768fd17731@group.calendar.google.com 建立提醒：【月初整合執行】202611 07:00 已排入 Mac，請開機輸入驗證碼
