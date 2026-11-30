@@ -352,8 +352,10 @@ def export_original(session: requests.Session, city: str, start: str, end: str) 
     return read_excel(download_export(session, start, end, keyword))
 
 
-def purchase_records(session: requests.Session, max_pages: int = 1000, **filters) -> list[dict[str, Any]]:
-    """讀取訂單搜尋的全部分頁；登入失效或資料格式異常時停止。"""
+def purchase_records(session: requests.Session, max_pages: int = 1000, partial: bool = False,
+                     **filters) -> list[dict[str, Any]]:
+    """讀取訂單搜尋的全部分頁；登入失效或資料格式異常時停止。
+    partial=True：超過 max_pages 頁時回傳已讀到的部分（手機查分區用，常客訂單本來就多）。"""
     records = []
     for page in range(1, max_pages + 1):
         res = session.get(
@@ -370,6 +372,8 @@ def purchase_records(session: requests.Session, max_pages: int = 1000, **filters
         records.extend(payload["data"])
         if page >= int(payload.get("last_page", 1)):
             return records
+    if partial:
+        return records
     raise RuntimeError(f"訂單搜尋超過 {max_pages} 頁，停止避免漏資料")
 
 
@@ -406,13 +410,9 @@ def area_by_phone(session: requests.Session, phone: Any) -> str:
         digits = "0" + digits
     if len(digits) < 9:
         return ""
-    try:  # 一支手機的訂單不會超過幾頁；超過代表搜尋沒套用手機條件，直接放棄避免翻遍全部訂單
-        records = purchase_records(session, max_pages=PHONE_LOOKUP_MAX_PAGES, phone=digits, p_board="on")
-    except RuntimeError as exc:
-        if "超過" in str(exc):
-            log(f"⚠️ 手機 {digits} 查詢超過 {PHONE_LOOKUP_MAX_PAGES} 頁，略過")
-            return ""
-        raise
+    # 常客（VIP）訂單很多，超過幾頁很正常（2026-12-01 有 10 位因此略過）：只讀前幾頁，
+    # 下面再逐筆核對手機號碼，所以就算搜尋條件沒套用，也不會把別人的訂單算進來
+    records = purchase_records(session, max_pages=PHONE_LOOKUP_MAX_PAGES, partial=True, phone=digits, p_board="on")
     items = [item for item in records
              if re.sub(r"\D", "", str(item.get("phone") or "")).endswith(digits[-9:])]
     for item in sorted(items, key=_order_recency, reverse=True):
@@ -445,7 +445,7 @@ def stored_value_customer_city(session: requests.Session, order: dict[str, Any])
     south = cities & {"新竹", "高雄"}
     if len(south) == 1:
         # 歷史地址只出現新竹或高雄（台南歸高雄）其中一區，另外的是「其他」（例如地址沒寫「新竹縣」的竹北、或曾經訂過別區）：
-        # 歸那一區（2026-11-15 LC00219543 徐婕琳 ['其他', '新竹'] 讓新竹／高雄整份上半月訂單失敗）
+        # 歸那一區（2026-11-15 有一位客戶歷史地址 ['其他', '新竹'] 讓新竹／高雄整份上半月訂單失敗）
         if len(cities) > 1:
             log(f"📍 {name}（{order.get('order_no')}）歷史地址 {sorted(cities)}，只有一區是新竹／高雄，歸 {next(iter(south))}")
         return south.pop()

@@ -32,6 +32,7 @@ from tools.scheduling import schedule_settings as ss  # noqa: E402
 TZ = ZoneInfo("Asia/Taipei")
 RECORD_CALENDAR_ID = "jenny@hers.com.tw"
 TITLE_PREFIX = "【排程】"
+RESULT_MARK = "📋 "  # 程式印的結果摘要行（見 tools/scheduled_finance/runner.py）
 LOOKBACK_HOURS = 6
 EVENT_MINUTES = 30
 PROPERTY = "schedule_run"
@@ -115,6 +116,14 @@ def fetch_job_log(job_id, repo: str = "", token: str = "") -> str:
 def result_lines(log_text: str, limit: int = MAX_RESULT_LINES) -> list[str]:
     """從 job 日誌挑出程式印的結果行：只看主要步驟（略過 checkout、安裝套件、git commit、Post 清理），
     略過指令回顯／env 區塊與雜訊，保留有中文或 ✅❌⚠️ 的行與 ##[error]。太長時留前 5 行＋最後幾行。"""
+    # 程式自己印了「📋 」結果摘要（例如財務排程失敗時）：行事曆只記這幾行，不從 log 挑（2026-12-01 Jenny：記結果不記 log）
+    marked = []
+    for raw in str(log_text or "").splitlines():
+        text = _ANSI_RE.sub("", _TS_RE.sub("", raw)).strip()
+        if text.startswith(RESULT_MARK) and text[len(RESULT_MARK):].strip() not in marked:
+            marked.append(text[len(RESULT_MARK):].strip())
+    if marked:
+        return marked[:limit]
     lines, skip_step, in_group = [], False, False
     for raw in str(log_text or "").splitlines():
         line = _ANSI_RE.sub("", _TS_RE.sub("", raw)).rstrip()
