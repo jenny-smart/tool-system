@@ -360,9 +360,12 @@ class VipStoredValueWorkflow:
             self.execution_log.append(period, "複製期別檔案", "失敗", msg)
         return result
 
+    # 補跑上個月（Tools App 勾選）：當成期別次月 1 日在跑，W1＝期別月底、會更新 review
+    settlement_today: Optional[date] = None
+
     def stamp_settlement_date(self, period: str, summary, today: Optional[date] = None) -> str:
         """每次彙整都把「台北儲值金結算」W1 填成結算日（見 settlement_date）。"""
-        day = settlement_date(period, today)
+        day = settlement_date(period, today or self.settlement_today)
         summary.worksheet(f"{SETTLEMENT_DATE_AREA}儲值金結算").update(
             range_name=SETTLEMENT_DATE_CELL, values=[[day]], value_input_option="USER_ENTERED")
         return f"{SETTLEMENT_DATE_AREA}儲值金結算 {SETTLEMENT_DATE_CELL} 改成 {day}"

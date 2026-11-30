@@ -3802,11 +3802,16 @@ def run_vip_apply_formulas(*, month="", start_date=None, end_date=None, area="�
     return _format_step_results(result)
 
 
-def run_vip_full_pipeline(*, month="", start_date=None, end_date=None, area="全區", selected_rows=None, on_progress=None):
+def run_vip_full_pipeline(*, month="", start_date=None, end_date=None, area="全區", selected_rows=None, on_progress=None,
+                          backfill_prev=False):
+    """backfill_prev：補跑上個月（例如 1 日凌晨排程失敗）—— W1 填期別月底，跟 1 日跑一樣會更新 review。"""
     period = (month or "").strip()
     if not re.fullmatch(r"\d{6}", period):
         raise ValueError("請輸入 6 位數期別（YYYYMM），例如 202607")
     workflow = _get_vip_workflow()
+    if backfill_prev:
+        year, mon = int(period[:4]), int(period[4:])
+        workflow.settlement_today = datetime(year + mon // 12, mon % 12 + 1, 1).date()
     results = [
         workflow.create_monthly_summary(period),
         workflow.convert_files(period, area=area, on_progress=on_progress),
@@ -5119,15 +5124,27 @@ with date_col:
             )
             st.caption("只套用「儲值金公式設定」裡啟用的公式，不會重跑轉檔／搬運；可以重複執行來除錯")
         elif selected_function == "【整合執行】儲值金完整流程（複製＋轉檔＋搬運＋套用公式）":
+            vip_backfill_prev = st.checkbox(
+                "補跑上個月（W1 填上個月月底）", key="finance_vip_backfill_prev",
+                help="1 日凌晨排程失敗時用：期別固定上個月，W1 填上個月月底，跑完會更新 review 現金缺口")
             st.markdown('<div class="field-label">📆 期別</div>', unsafe_allow_html=True)
-            period = st.text_input(
-                "期別",
-                value=today_date.strftime("%Y%m"),
-                placeholder="例如：202607",
-                label_visibility="collapsed",
-                key="finance_vip_shared_period",
-            )
-            st.caption("依序執行：複製期別檔案 → 轉檔 → 搬運 → 套用公式，四步驟一次跑完")
+            if vip_backfill_prev:
+                prev_month_end = today_date.replace(day=1) - timedelta(days=1)
+                period = prev_month_end.strftime("%Y%m")
+                st.text_input("期別", value=period, disabled=True, label_visibility="collapsed",
+                              key="finance_vip_backfill_period")
+                st.caption(f"補跑 {period}：W1 填 {prev_month_end.year}/{prev_month_end.month}/{prev_month_end.day}，"
+                           "跑完更新 review 現金缺口")
+            else:
+                period = st.text_input(
+                    "期別",
+                    value=today_date.strftime("%Y%m"),
+                    placeholder="例如：202607",
+                    label_visibility="collapsed",
+                    key="finance_vip_shared_period",
+                )
+                st.caption("依序執行：複製期別檔案 → 轉檔 → 搬運 → 套用公式，四步驟一次跑完；"
+                           "W1 填今天（1 日跑才是上個月月底），只有 1 日跑才更新 review")
         else:
             st.markdown('<div class="field-label">📆 日期區間</div>', unsafe_allow_html=True)
             d1, d2 = st.columns(2)
@@ -6621,6 +6638,8 @@ if run_clicked:
                 finance_kwargs["electricity"] = (
                     None if taichung_fixed_expense_electricity is None else int(taichung_fixed_expense_electricity)
                 )
+            if selected_function == "【整合執行】儲值金完整流程（複製＋轉檔＋搬運＋套用公式）":
+                finance_kwargs["backfill_prev"] = bool(st.session_state.get("finance_vip_backfill_prev"))
             if selected_function == "【財報】各區固定費用匯款":
                 finance_kwargs["execute_fubon_transfer"] = fixed_expense_execute_fubon
                 finance_kwargs["selected_rows"] = fixed_expense_selected_rows

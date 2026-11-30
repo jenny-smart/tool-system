@@ -479,3 +479,23 @@ def test_vip_not_done_without_calculation_time():
     cell = chk.vip_cells(moved, "202611", day)["台北"]
     assert cell[0] == chk.FAIL and "公式沒套完" in cell[1]  # 12/1 套公式撞到寫入上限
     assert chk.vip_cells(moved + [["計算完成時間", "2026/12/01 0:58"]], "202611", day)["台北"][0] == chk.OK
+
+
+def test_backfill_prev_month_uses_month_end():
+    """Tools App 勾「補跑上個月」：當成次月 1 日在跑，W1＝期別月底。"""
+    from services.vip_workflow import VipStoredValueWorkflow
+
+    calls = []
+
+    class Ws:
+        def update(self, range_name, values, value_input_option):
+            calls.append((range_name, values[0][0]))
+
+    class Summary:
+        def worksheet(self, title):
+            return Ws()
+
+    workflow = VipStoredValueWorkflow.__new__(VipStoredValueWorkflow)
+    workflow.settlement_today = date(2026, 12, 1)
+    workflow.stamp_settlement_date("202611", Summary())
+    assert calls == [("W1", "2026/11/30")]
