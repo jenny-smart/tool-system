@@ -83,3 +83,37 @@ def test_runner_installs_google_retry(monkeypatch):
     monkeypatch.setattr(runner, "run_cash_gap", lambda today: 0)
     assert runner.main(["cash_gap", "--date", "2026-12-01"]) == 0
     assert calls == ["gspread", "api"]
+
+
+def test_failed_job_creates_reminder(monkeypatch):
+    import pytest
+    import services.google_api_retry as retry
+
+    monkeypatch.setattr(retry, "install_gspread_retry", lambda: None)
+    monkeypatch.setattr(retry, "install_googleapiclient_retry", lambda: None)
+    reminders = []
+    monkeypatch.setattr(runner, "remind", lambda title, body, prefix: reminders.append((title, body)))
+
+    def boom(today):
+        runner.log("❌ 公式套用失敗：APIError 429")
+        raise RuntimeError("429 Quota exceeded")
+    monkeypatch.setattr(runner, "run_vip_full_pipeline", boom)
+    with pytest.raises(RuntimeError):
+        runner.main(["vip_full_pipeline", "--date", "2026-12-01"])
+    assert reminders and reminders[0][0] == "【排程失敗】【儲值金】完整流程" and "429" in reminders[0][1]
+    reminders.clear()
+    monkeypatch.setattr(runner, "run_cash_gap", lambda today: 1)
+    assert runner.main(["cash_gap", "--date", "2026-12-01"]) == 1 and len(reminders) == 1
+    monkeypatch.setattr(runner, "run_cash_gap", lambda today: 0)
+    reminders.clear()
+    assert runner.main(["cash_gap", "--date", "2026-12-01"]) == 0 and reminders == []
+
+
+def test_calendar_record_uses_result_summary_lines():
+    from tools.scheduling.calendar_record import result_lines
+
+    log = "\n".join(["2026-12-01T00:41:00.0000000Z ⚠️ 手機 0900000001 查詢超過 3 頁，略過",
+                     "2026-12-01T00:48:00.0000000Z 台北儲值金結算 AS 欄公式完成：2024 筆",
+                     "2026-12-01T00:48:01.0000000Z 📋 原因：Google 每分鐘讀寫上限（429），已改成自動等一下重試；請補跑一次",
+                     "2026-12-01T00:48:01.0000000Z 📋 失敗：公式套用失敗"])
+    assert result_lines(log) == ["原因：Google 每分鐘讀寫上限（429），已改成自動等一下重試；請補跑一次", "失敗：公式套用失敗"]

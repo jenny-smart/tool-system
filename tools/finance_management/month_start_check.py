@@ -165,7 +165,8 @@ def monthly_cells(values: list[list], label: str, period2: str,
 
 
 def vip_cells(values: list[list], period: str, not_before: Optional[date] = None) -> dict[str, tuple[str, str]]:
-    """儲值金月度作業紀錄：期別欄「{地區}儲值金結算搬運時間」「{地區}儲值金預收搬運時間」都有值＝完成。"""
+    """儲值金月度作業紀錄：期別欄「{地區}儲值金結算搬運時間」「{地區}儲值金預收搬運時間」都有值，
+    而且「計算完成時間」有值（公式全部套完；2026-12-01 套公式撞到寫入上限、搬運完成卻沒算完）＝完成。"""
     header = [str(v).strip() for v in (values[0] if values else [])]
     if period not in header:
         return {area: (FAIL, "還沒有這個期別的紀錄") for area in AREAS}
@@ -174,7 +175,12 @@ def vip_cells(values: list[list], period: str, not_before: Optional[date] = None
     cells = {}
     for area in AREAS:
         moved = [rows.get(f"{area}儲值金{kind}搬運時間", "") for kind in ("結算", "預收")]
-        if all(moved) and any(too_early(m, not_before) for m in moved):
+        calc = rows.get("計算完成時間", "")
+        if all(moved) and not calc:
+            cells[area] = (FAIL, "公式沒套完（沒有計算完成時間），要重跑")
+        elif all(moved) and too_early(calc, not_before):
+            cells[area] = (FAIL, f"{calc} 計算；{_early_text(not_before)}")
+        elif all(moved) and any(too_early(m, not_before) for m in moved):
             cells[area] = (FAIL, f"{min(moved)} 搬運；{_early_text(not_before)}")
         else:
             cells[area] = (OK, max(moved)) if all(moved) else (FAIL, f"搬運 {sum(1 for m in moved if m)}／2")

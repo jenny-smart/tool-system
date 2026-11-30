@@ -76,7 +76,7 @@ class StoredValueTests(unittest.TestCase):
 
     def test_one_south_city_plus_other_goes_to_that_city(self):
         ns = functions()
-        order = {'order_no':'LC00219543','name':'客戶','member_id':12,'phone':'0912345678'}
+        order = {'order_no':'LC1','name':'客戶','member_id':12,'phone':'0912345678'}
         calls = []
         def fetch(session, **f):
             calls.append(f)
@@ -101,7 +101,7 @@ class StoredValueTests(unittest.TestCase):
             return by_phone if 'phone' in f else by_name
         ns['purchase_records'] = fetch
         self.assertEqual(ns['stored_value_customer_city'](object(), order), '高雄')   # 最近一筆可分區的是台南
-        self.assertEqual(calls[-1], {'max_pages':3,'phone':'0912345678','p_board':'on'})
+        self.assertEqual(calls[-1], {'max_pages':3,'partial':True,'phone':'0912345678','p_board':'on'})
         # 姓名查不到任何地址也一樣改用手機
         ns['purchase_records'] = lambda session, **f: by_phone[:1] if 'phone' in f else []
         self.assertEqual(ns['stored_value_customer_city'](object(), order), '新竹')
@@ -175,3 +175,22 @@ class StoredValueTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): ns['export_stored_value'](object(), '新竹', '2026-09-01', '2026-09-15')
 
 if __name__ == '__main__': unittest.main()
+
+
+class PhoneLookupPartialTests(unittest.TestCase):
+    def test_many_pages_uses_first_pages_instead_of_skipping(self):
+        ns = functions()
+        calls = []
+
+        def fake_get(url, params, **_k):
+            calls.append(params["page"])
+            body = json.dumps({"data": [{"phone": "0900000001", "address": "新竹縣竹北市測試路1號",
+                                         "date_clean": "2021-06-29"}], "last_page": 9})
+            return SimpleNamespace(url=url, text="purchaseList: " + body, raise_for_status=lambda: None)
+
+        session = SimpleNamespace(get=fake_get)
+        records = ns['purchase_records'](session, max_pages=3, partial=True, phone='0900000001')
+        self.assertEqual(calls, [1, 2, 3])
+        self.assertEqual(len(records), 3)
+        with self.assertRaises(RuntimeError):
+            ns['purchase_records'](session, max_pages=3, phone='0900000001')

@@ -15,7 +15,7 @@ MONTHLY_LOG = [
     ["2026-11-01 0:43:09", "", "儲值金預收", "排程", "all", "202610-2", "", "", "成功", ""],
 ]
 VIP_LOG = [["項目", "202610"]] + [[f"{a}儲值金{k}搬運時間", "2026/11/01 1:05" if a != "高雄" else ""]
-                                  for a in chk.AREAS for k in ("結算", "預收")]
+                                  for a in chk.AREAS for k in ("結算", "預收")] + [["計算完成時間", "2026/11/01 1:08"]]
 EI_LOG = [["執行時間", "功能", "地區", "期別", "狀態", "筆數", "訊息"]] + \
     [["t", "紙本發票更新", a, "202610", "成功", "1", ""] for a in chk.AREAS] + \
     [["t", "紙本發票PDF建檔", "台中", "202610", "失敗", "0", "click timeout"]]
@@ -459,3 +459,11 @@ def test_balance_formula_is_withdrawable_plus_pending():
             "=\n可退款金額\n505,484 元")
     assert balance_formula(text) == "=421184+84300"
     assert balance_formula("收款統計查詢") is None
+
+
+def test_vip_not_done_without_calculation_time():
+    day = __import__("datetime").date(2026, 12, 1)
+    moved = [["項目", "202611"], ["台北儲值金結算搬運時間", "2026/12/01 0:45"], ["台北儲值金預收搬運時間", "2026/12/01 0:46"]]
+    cell = chk.vip_cells(moved, "202611", day)["台北"]
+    assert cell[0] == chk.FAIL and "公式沒套完" in cell[1]  # 12/1 套公式撞到寫入上限
+    assert chk.vip_cells(moved + [["計算完成時間", "2026/12/01 0:58"]], "202611", day)["台北"][0] == chk.OK
