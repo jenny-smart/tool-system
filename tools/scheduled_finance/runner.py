@@ -457,8 +457,10 @@ def run_deposit_report(today: date) -> int:
         except Exception as exc:
             problems.append(f"{area} 失敗：{exc}")
             log(f"❌ {area} 工具包押金失敗：{exc}")
-    if problems:
-        remind(f"【工具包押金】{len(problems)} 項要確認", "\n".join(problems), "【工具包押金】")
+    if problems:  # 2026-12-01 Jenny：改成 Mac 跳視窗（按已處理就不再跳），不建行事曆
+        from tools.scheduling import alerts
+
+        alerts.add("deposit_report", f"【工具包押金】{len(problems)} 項要確認", "\n".join(problems), log=log)
     return 1 if any("失敗" in p for p in problems) else 0
 
 

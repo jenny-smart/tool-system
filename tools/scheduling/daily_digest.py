@@ -763,6 +763,15 @@ def run(day: Optional[dt.date] = None, dry_run: bool = False, service=None, sour
     if check.get("description") != text:
         raise RuntimeError("統整事件讀回內容不一致，未刪除原始紀錄")
     log(f"✅ 已建立 {title}")
+    if digest.missing:  # 應執行但沒紀錄＝排程沒被觸發：Mac 跳視窗（2026-12-01 Jenny）
+        try:
+            from tools.scheduling import alerts
+
+            alerts.add("schedule_missing", f"【排程沒跑】{len(digest.missing)} 個",
+                       "\n".join([f"{day:%m/%d} 應該跑但沒有紀錄：", *digest.missing[:20], "",
+                                   "處理：到 Tools App 補跑，或確認排程設定"]), log=log)
+        except Exception as exc:
+            log(f"⚠️ 排程沒跑提醒建立失敗：{exc}")
 
     deleted, errors = 0, []
     for rec in records:

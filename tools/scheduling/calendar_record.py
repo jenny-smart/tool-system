@@ -261,6 +261,23 @@ def build_event(rule: ss.Rule, run: dict, slot: str, repo: str, jobs: list[dict]
     }
 
 
+_ABNORMAL = {"failure", "timed_out", "startup_failure", "cancelled", "action_required"}
+
+
+def is_abnormal(run: dict, results: list[str]) -> bool:
+    """失敗／逾時／取消／啟動失敗，或結果有 ❌（⚠️ 不算，太多）。"""
+    return run.get("conclusion") in _ABNORMAL or any(str(t).startswith("❌") for t in results or [])
+
+
+def alert_body(rule: ss.Rule, run: dict, slot: str, results: list[str], jobs: list[dict]) -> str:
+    mark = CONCLUSION_MARK.get(run.get("conclusion") or "", "")
+    status = mark.replace("✅", "").strip() or "有錯誤"
+    lines = [f"{_slot_text(slot)} {status}", ""]
+    lines += results or failed_steps(jobs) or ["（程式沒有印出結果訊息，詳見 GitHub）"]
+    lines += ["", "處理：到 Tools App 補跑；補跑成功會自動算已處理"]
+    return "\n".join(lines)
+
+
 def run_id(repo: str, run: dict) -> str:
     return f"{repo or os.environ.get('GITHUB_REPOSITORY', '')}#{run.get('id')}"
 
@@ -336,7 +353,7 @@ def run_results(jobs: list[dict], repo: str, fetch_log: Callable = fetch_job_log
 
 def record(now: Optional[dt.datetime] = None, rules: Optional[list[ss.Rule]] = None, api: Callable = github_api,
            service=None, calendar_id: str = "", log: Callable[[str], None] = print,
-           fetch_log: Callable = fetch_job_log) -> int:
+           fetch_log: Callable = fetch_job_log, alerts_api=None) -> int:
     now = (now or dt.datetime.now(TZ)).astimezone(TZ)
     since = now - dt.timedelta(hours=LOOKBACK_HOURS)
     if rules is None:
@@ -360,7 +377,28 @@ def record(now: Optional[dt.datetime] = None, rules: Optional[list[ss.Rule]] = N
         return targets[keep]
 
     count = 0
+    if alerts_api is None:
+        from tools.scheduling import alerts as alerts_api
+    open_alerts: Optional[list] = None
+
+    def alert_rows() -> list:
+        nonlocal open_alerts
+        if open_alerts is None:
+            try:
+                open_alerts = [r for r in alerts_api.read_rows() if r.get("狀態") == alerts_api.OPEN]
+            except Exception as exc:
+                log(f"::warning::讀不到異常提醒分頁：{exc}")
+                open_alerts = []
+        return open_alerts
+
     for rule, run, slot, repo in runs:
+        if run.get("conclusion") in ("success", "neutral") and any(r.get("功能代號") == rule.key for r in alert_rows()):
+            try:  # 同一個功能重跑成功 → 之前的異常提醒自動算已處理，不再跳
+                alerts_api.resolve_key(rule.key, rows=alert_rows())
+                open_alerts = [r for r in open_alerts if r.get("功能代號") != rule.key]
+                log(f"{rule.name} 已重跑成功，異常提醒標成已處理")
+            except Exception as exc:
+                log(f"::warning::異常提醒標已處理失敗：{exc}")
         if skip_record(rule.key, run):
             continue
         svc, cal_id, done = target(record_in_hers(rule.key))
@@ -383,11 +421,22 @@ def record(now: Optional[dt.datetime] = None, rules: Optional[list[ss.Rule]] = N
         done.add(rid)
         count += 1
         log(f"已在 {cal_id} 行事曆記錄：{body['summary']}")
+        if is_abnormal(run, results):  # 2026-12-01 Jenny：異常在 Mac 跳視窗，按「已處理」就不再跳
+            try:
+                alerts_api.add(rule.key, f"【排程異常】{rule.name}", alert_body(rule, run, slot, results, jobs), log=log)
+            except Exception as exc:
+                log(f"::warning::{rule.name} 異常提醒建立失敗：{exc}")
     return count
 
 
 def main() -> None:
     record()
+    try:  # 跳出超過 1 小時還沒處理的異常再跳一次
+        from tools.scheduling import alerts
+
+        alerts.repop()
+    except Exception as exc:
+        print(f"::warning::異常提醒再跳失敗：{exc}", flush=True)
 
 
 if __name__ == "__main__":
