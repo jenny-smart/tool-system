@@ -114,3 +114,10 @@ def test_calendar_record_uses_result_summary_lines():
                      "2026-12-01T00:48:01.0000000Z 📋 原因：Google 每分鐘讀寫上限（429），已改成自動等一下重試；請補跑一次",
                      "2026-12-01T00:48:01.0000000Z 📋 失敗：公式套用失敗"])
     assert result_lines(log) == ["原因：Google 每分鐘讀寫上限（429），已改成自動等一下重試；請補跑一次", "失敗：公式套用失敗"]
+
+
+def test_summarize_failure_names_missing_package_and_exception():
+    tb = "Traceback (most recent call last):\nModuleNotFoundError: No module named 'modules'\n\n" \
+         "Traceback (most recent call last):\nModuleNotFoundError: No module named 'pytz'\n"
+    assert runner.summarize_failure([tb])[0] == "原因：雲端少裝 Python 套件 pytz（要加進 requirements.txt）"
+    assert runner.summarize_failure(["Traceback\nKeyError: '台北'\n"])[0] == "原因：KeyError：'台北'"

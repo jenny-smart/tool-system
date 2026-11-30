@@ -594,6 +594,12 @@ def summarize_failure(lines: list[str]) -> list[str]:
     text = "\n".join(lines)
     if "429" in text or "Quota exceeded" in text:
         reasons.append("Google 每分鐘讀寫上限（429），已改成自動等一下重試；請補跑一次")
+    missing = re.findall(r"No module named '([^']+)'", text)
+    errors = re.findall(r"^(\w+(?:Error|Exception)): (.+)$", text, re.M)
+    if missing:
+        reasons.append(f"雲端少裝 Python 套件 {missing[-1]}（要加進 requirements.txt）")
+    elif errors and not reasons:
+        reasons.append(f"{errors[-1][0]}：{errors[-1][1][:80]}")
     if "找不到" in text and not reasons:
         reasons.append("找不到來源檔或分頁")
     items = []
