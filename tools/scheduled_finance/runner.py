@@ -29,6 +29,7 @@ target：
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -41,8 +42,14 @@ TARGETS = ("month_start", "month_start_queue", "month_start_queue_early", "prepa
 REMIND_CALENDAR_ID = "jenny@hers.com.tw"
 
 
+RESULT_MARK = "📋 "  # 結果摘要行：排程記行事曆時只取這些，不貼 log
+LOG_TAIL: list[str] = []  # 失敗時把最後幾行放進行事曆提醒
+
+
 def log(text: str) -> None:
     print(text, flush=True)
+    LOG_TAIL.append(str(text))
+    del LOG_TAIL[:-40]
 
 
 def previous_period(today: date) -> str:
@@ -557,8 +564,61 @@ def main(argv=None) -> int:
     today = date.fromisoformat(args.date) if args.date else datetime.now(TW_TZ).date()
     log(f"每月財務排程：{args.target}｜執行日 {today}")
     install_google_retry()
-    return globals()[f"run_{args.target}"](today)
+    try:
+        code = globals()[f"run_{args.target}"](today)
+    except Exception:
+        import traceback
 
+        log(traceback.format_exc())
+        notify_failure(args.target, today)
+        raise
+    if code:
+        notify_failure(args.target, today)
+    return code
+
+
+def job_name(target: str) -> str:
+    try:
+        from tools.scheduling.schedule_settings import DEFAULT_ROWS
+
+        return next((r[2] for r in DEFAULT_ROWS if r[1] == target), target)
+    except Exception:
+        return target
+
+
+def summarize_failure(lines: list[str]) -> list[str]:
+    """把 log 整理成「結果」：失敗的項目（短名稱、去重）＋原因，不貼原始 log（2026-12-01 Jenny）。"""
+    reasons = []
+    text = "\n".join(lines)
+    if "429" in text or "Quota exceeded" in text:
+        reasons.append("Google 每分鐘讀寫上限（429），已改成自動等一下重試；請補跑一次")
+    if "找不到" in text and not reasons:
+        reasons.append("找不到來源檔或分頁")
+    items = []
+    for line in lines:
+        if not any(k in line for k in ("❌", "失敗")) or line.startswith((" ", "Traceback", "File ")):
+            continue
+        short = re.split(r"[：:]\s*[{\[*]|／|APIError|<HttpError", line.replace("❌", "").strip())[0].strip(" ：:")
+        short = re.sub(r"\s+", " ", short)[:40]
+        if short and short not in items:
+            items.append(short)
+    return [*(f"原因：{r}" for r in reasons), *(f"失敗：{i}" for i in items[:10])] or ["失敗（詳細見排程 Log）"]
+
+
+def notify_failure(target: str, today: date) -> None:
+    """排程失敗就在 Jenny 行事曆建提醒（2026-12-01 儲值金完整流程失敗卻沒人知道）。
+    內容只寫結果（失敗項目＋原因），不貼 log；同一天同一個排程只留最新一則。"""
+    name = job_name(target)
+    lines = [line for line in LOG_TAIL if line.strip()]
+    results = summarize_failure(lines)
+    for line in results:  # 排程記行事曆（tools/scheduling/calendar_record.py）只取 📋 開頭的結果行
+        print(f"{RESULT_MARK}{line}", flush=True)
+    body = "\n".join([f"{today:%Y/%m/%d}「{name}」執行失敗", "", *results, "",
+                      "處理：到 Tools App 補跑這個功能（或月初頁盤點後執行）。"])
+    try:
+        remind(f"【排程失敗】{name}", body, f"【排程失敗】{name}")
+    except Exception as exc:
+        log(f"⚠️ 建立排程失敗提醒也失敗：{exc}")
 
 if __name__ == "__main__":
     sys.exit(main())

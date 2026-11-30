@@ -15,7 +15,7 @@ MONTHLY_LOG = [
     ["2026-11-01 0:43:09", "", "儲值金預收", "排程", "all", "202610-2", "", "", "成功", ""],
 ]
 VIP_LOG = [["項目", "202610"]] + [[f"{a}儲值金{k}搬運時間", "2026/11/01 1:05" if a != "高雄" else ""]
-                                  for a in chk.AREAS for k in ("結算", "預收")]
+                                  for a in chk.AREAS for k in ("結算", "預收")] + [["計算完成時間", "2026/11/01 1:08"]]
 EI_LOG = [["執行時間", "功能", "地區", "期別", "狀態", "筆數", "訊息"]] + \
     [["t", "紙本發票更新", a, "202610", "成功", "1", ""] for a in chk.AREAS] + \
     [["t", "紙本發票PDF建檔", "台中", "202610", "失敗", "0", "click timeout"]]
@@ -260,13 +260,24 @@ def test_prepare_settlement_sheets_sets_date_and_year():
             calls.append(("copy", body["requests"][0]["copyPaste"]["destination"]["startColumnIndex"]))
 
     workflow = VipStoredValueWorkflow.__new__(VipStoredValueWorkflow)
-    messages = workflow.prepare_settlement_sheets("202701", Summary())
+    messages = workflow.prepare_settlement_sheets("202701", Summary(), today=date(2027, 2, 1))
     assert calls[0] == ("台北儲值金結算", "W1", "2027/1/31")
     assert ("copy", 27) in calls and ("台北儲值金結算", "AB1", 2027) in calls and ("桃園儲值金結算", "AB1", 2027) in calls
     assert len([m for m in messages if "新增 2027" in m]) == 2
     calls.clear()
-    workflow.prepare_settlement_sheets("202610", Summary())
+    workflow.prepare_settlement_sheets("202610", Summary(), today=date(2026, 11, 1))
     assert calls == [("台北儲值金結算", "W1", "2026/10/31")]
+    calls.clear()
+    workflow.prepare_settlement_sheets("202611", Summary(), today=date(2026, 11, 15))
+    assert calls == [("台北儲值金結算", "W1", "2026/11/15")]
+
+
+def test_settlement_date_is_run_day_capped_at_month_end():
+    from services.vip_workflow import settlement_date
+
+    assert settlement_date("202611", date(2026, 11, 15)) == "2026/11/15"
+    assert settlement_date("202611", date(2026, 12, 1)) == "2026/11/30"
+    assert settlement_date("202611", date(2026, 12, 13)) == "2026/12/13"
 
 
 def test_review_block_parts():
@@ -281,6 +292,7 @@ def test_review_block_parts():
     ranges = [d["range"] for d in only_cash]
     assert not any("3:" in r for r in ranges) and "'現金缺口'!CD14" in ranges
     assert rm.same_day("2026/10/31", date(2026, 10, 31)) and not rm.same_day("2026/9/30", date(2026, 10, 31))
+    assert not rm.same_day("2026/10/15", date(2026, 10, 31))  # 月中跑（W1＝當天）不貼 review
 
 
 def test_newebpay_plan_runs_only_checked_part():
@@ -459,3 +471,31 @@ def test_balance_formula_is_withdrawable_plus_pending():
             "=\n可退款金額\n505,484 元")
     assert balance_formula(text) == "=421184+84300"
     assert balance_formula("收款統計查詢") is None
+
+
+def test_vip_not_done_without_calculation_time():
+    day = __import__("datetime").date(2026, 12, 1)
+    moved = [["項目", "202611"], ["台北儲值金結算搬運時間", "2026/12/01 0:45"], ["台北儲值金預收搬運時間", "2026/12/01 0:46"]]
+    cell = chk.vip_cells(moved, "202611", day)["台北"]
+    assert cell[0] == chk.FAIL and "公式沒套完" in cell[1]  # 12/1 套公式撞到寫入上限
+    assert chk.vip_cells(moved + [["計算完成時間", "2026/12/01 0:58"]], "202611", day)["台北"][0] == chk.OK
+
+
+def test_backfill_prev_month_uses_month_end():
+    """Tools App 勾「補跑上個月」：當成次月 1 日在跑，W1＝期別月底。"""
+    from services.vip_workflow import VipStoredValueWorkflow
+
+    calls = []
+
+    class Ws:
+        def update(self, range_name, values, value_input_option):
+            calls.append((range_name, values[0][0]))
+
+    class Summary:
+        def worksheet(self, title):
+            return Ws()
+
+    workflow = VipStoredValueWorkflow.__new__(VipStoredValueWorkflow)
+    workflow.settlement_today = date(2026, 12, 1)
+    workflow.stamp_settlement_date("202611", Summary())
+    assert calls == [("W1", "2026/11/30")]

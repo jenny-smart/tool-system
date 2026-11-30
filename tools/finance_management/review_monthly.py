@@ -293,7 +293,8 @@ def _find_vip_summary(period: str) -> Optional[str]:
 
 
 def vip_summary_block(period: str, month_end: date, log: Callable[[str], None] = print) -> list[list]:
-    """讀彙整檔 VIP總表 O3:U10；VIP總表 O2（＝台北儲值金結算 W1）不是這個月底＝還沒彙整完（是上個月複製來的），不讀。"""
+    """讀彙整檔 VIP總表 O3:U10；VIP總表 O2（＝台北儲值金結算 W1）不是這個月底就不讀。
+    W1 只有每月 1 日跑才會是上個月月底，其他天跑（11/15、12/13）W1＝當天 → 不更新 review（2026-12-01 Jenny）。"""
     from services.google_auth import get_sheets_service as oauth_sheets
 
     vip_id = _find_vip_summary(period)
