@@ -277,6 +277,7 @@ def test_settlement_date_is_run_day_capped_at_month_end():
 
     assert settlement_date("202611", date(2026, 11, 15)) == "2026/11/15"
     assert settlement_date("202611", date(2026, 12, 1)) == "2026/11/30"
+    assert settlement_date("202611", date(2026, 12, 13)) == "2026/12/13"
 
 
 def test_review_block_parts():

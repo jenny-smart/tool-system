@@ -294,7 +294,7 @@ def _find_vip_summary(period: str) -> Optional[str]:
 
 def vip_summary_block(period: str, month_end: date, log: Callable[[str], None] = print) -> list[list]:
     """讀彙整檔 VIP總表 O3:U10；VIP總表 O2（＝台北儲值金結算 W1＝彙整當天）不在這個月＝還沒彙整（是上個月複製來的），不讀。
-    月中試跑（例如 11/15）O2＝11/15，一樣貼到 review 11 月那幾欄。"""
+    月中試跑（11/15 跑 202611）O2＝11/15，一樣貼到 review 11 月；12/13 補跑 202611 時 O2＝12/13，不貼。"""
     from services.google_auth import get_sheets_service as oauth_sheets
 
     vip_id = _find_vip_summary(period)
