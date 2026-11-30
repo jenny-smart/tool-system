@@ -1315,65 +1315,6 @@ FIELD_REFUND_FLOW = [
     "refundMethod", "refund_method", "refundWay", "refund_way",
 ]
 FIELD_REFUND_NOTE = ["refundNote", "refund_note"]
-# 訂單主發票號碼（purchase/edit「發票號碼」，Vue invoiceNo → 表單 invoice_no）。只認精準名稱，
-# 不用關鍵字搜尋，避免寫到「加收發票號碼」。
-FIELD_INVOICE_NO = ["invoice_no", "invoiceNo"]
-# 2026-11 Jenny：這些細項是換發新發票（二聯改三聯／異動發票），回寫時新發票（O 欄）也寫進訂單發票號碼
-INVOICE_REPLACE_DETAILS = {"異動發票", "二聯改三聯", "二聯轉三聯", "合併開立發票", "合併發票"}
-_ORDER_NO_RE = re.compile(r"LC\d{6,}", re.I)
-
-
-def split_order_numbers(text: str) -> list:
-    """G 欄訂單編號（可多張，空白／逗號／換行分隔）→ ["LC…", …]；合併開立發票會有多張。"""
-    found = [m.group(0).upper() for m in _ORDER_NO_RE.finditer(str(text or ""))]
-    if not found and str(text or "").strip():
-        found = [part for part in re.split(r"[\s,，、/／]+", str(text).strip()) if part]
-    result = []
-    for order_no in found:
-        if order_no not in result:
-            result.append(order_no)
-    return result
-
-
-def merged_order_numbers(order_text: str, *notes: str, merged: bool = False) -> list:
-    """合併開立要回寫發票號碼的訂單：G 欄原訂單＋J／K 欄列出的所有訂單（2026-11-05 Jenny）。
-    合併開立＝G 欄有兩張以上、C 欄是合併開立發票（merged=True），或 J／K 寫了「合併開立／合併發票」（只寫「合併服務」等不算，2026-11-21）。"""
-    result = split_order_numbers(order_text)
-    if not (merged or len(result) >= 2 or any(re.search(r"合併(?:開立)?發票|合併開立", str(note or "")) for note in notes)):
-        return result
-    for note in notes:
-        for order_no in (m.group(0).upper() for m in _ORDER_NO_RE.finditer(str(note or ""))):
-            if order_no not in result:
-                result.append(order_no)
-    return result
-
-
-def _set_invoice_no(form_data: dict, controls: dict, invoice_no: str, ui_logger=None) -> None:
-    """把新發票寫進訂單主發票號碼欄位；找不到欄位就失敗（不標記回寫完成）。"""
-    invoice_no = str(invoice_no or "").strip().upper()
-    if not invoice_no or invoice_no == "儲值金":
-        return
-    name, _control = _find_control(controls, FIELD_INVOICE_NO)
-    if not name:
-        raise RuntimeError("後台訂單頁找不到「發票號碼」欄位（invoice_no），未回寫")
-    form_data[name] = invoice_no
-    if ui_logger:
-        ui_logger(f"發票號碼 → {invoice_no}")
-
-
-def apply_merged_invoice_to_form(form_data: dict, controls: dict, item: dict, orders: list,
-                                 ui_logger=None) -> None:
-    """合併開立發票：每張訂單只寫 發票號碼＝O 欄、財務備註最上方加註（不動加收／退款欄位）。"""
-    raw = item["raw"]
-    invoice_no = _sheet_cell(raw, "O").strip().upper()
-    if not invoice_no:
-        raise RuntimeError("合併開立發票：O 欄還沒有發票號碼")
-    _set_invoice_no(form_data, controls, invoice_no, ui_logger=ui_logger)
-    note = _append_note_parts_once(_sheet_cell(raw, "K").strip(),
-                                   [f"合併開立發票{invoice_no}（{'、'.join(orders)}）"])
-    _prepend_field(form_data, controls, FIELD_FINANCE_NOTE, note, keywords=["財務備註"], ui_logger=ui_logger)
-
-
 FIELD_FINANCE_NOTE = [
     "memoFinance", "financeNote", "finance_note", "financialNote", "financial_note",
     "accountingNote", "accounting_note", "paymentNote", "payment_note",
@@ -1794,28 +1735,6 @@ def get_pending_rows(region: str, row_spec: str = None, ui_logger=None):
     return pending
 
 
-# 2026-11-24 Jenny：回寫系統時加收金流／退款金流不得空白（取 R 欄；儲值金類固定填「儲值金」）
-STATUS_STORED_VALUE_FLOW = {"待扣儲值金", "已扣儲值金", "待回儲值金", "待返儲值金", "已返儲值金"}
-
-
-def _require_payment_flow(status: str, raw: list) -> None:
-    """加收／退款類狀態但 R 欄（收款資訊待退：信用卡／ATM…）空白 → 不回寫，避免後台金流空白。"""
-    if status in STATUS_STORED_VALUE_FLOW or str(_sheet_cell(raw, "R") or "").strip():
-        return
-    if status in STATUS_PENDING_CHARGE_ALIASES or status in STATUS_DONE_CHARGE_ALIASES:
-        raise RuntimeError("R 欄付款方式空白：加收金流不得空白，未回寫，請先補 R 欄")
-    if status in STATUS_PENDING_REFUND_ALIASES or status in STATUS_DONE_REFUND_ALIASES:
-        raise RuntimeError("R 欄付款方式空白：退款金流不得空白，未回寫，請先補 R 欄")
-
-
-def _set_flow_field(form_data: dict, controls: dict, names: list, value, label: str, **kwargs) -> None:
-    """金流欄位一定要寫進表單；值空白或找不到後台欄位就停，不送出。"""
-    if not str(value or "").strip():
-        raise RuntimeError(f"{label}空白，未回寫")
-    if not _set_field(form_data, controls, names, value, **kwargs):
-        raise RuntimeError(f"找不到後台「{label}」欄位，未回寫")
-
-
 def apply_sheet_row_to_form(form_data: dict, controls: dict, item: dict,
                             order: dict = None, ui_logger=None):
     """依 Sheet B 欄狀態，把該列資料套到後台 edit 表單。"""
@@ -1841,16 +1760,14 @@ def apply_sheet_row_to_form(form_data: dict, controls: dict, item: dict,
                            keywords=["財務備註"], ui_logger=ui_logger)
         return
 
-    _require_payment_flow(status, raw)
-
     if status in STATUS_PENDING_CHARGE_ALIASES:
         _set_radio_value(form_data, controls, "isCharge", "1", ui_logger=ui_logger)
         _set_progress_done(form_data, controls, ui_logger=ui_logger)
         _set_field(form_data, controls, FIELD_CHARGE_DATE, charge_date,
                    keywords=["加收日期", "收款日期", "收款時間"], fallback_name="chargeDate", ui_logger=ui_logger)
         charge_payment = "儲值金" if status == "待扣儲值金" else _sheet_cell(raw, "R")
-        _set_flow_field(form_data, controls, FIELD_CHARGE_PAYMENT, charge_payment, "加收金流",
-                        keywords=["加收金流", "收款方式", "收款金流"], fallback_name="chargePayment", ui_logger=ui_logger)
+        _set_field(form_data, controls, FIELD_CHARGE_PAYMENT, charge_payment,
+                   keywords=["加收金流", "收款方式", "收款金流"], fallback_name="chargePayment", ui_logger=ui_logger)
         _set_field(form_data, controls, FIELD_CHARGE_AMOUNT, _sheet_cell(raw, "N"),
                    keywords=["加收金額", "收款金額"], fallback_name="chargeAmount", ui_logger=ui_logger)
         _set_field(form_data, controls, FIELD_CHARGE_INVOICE, charge_invoice,
@@ -1876,8 +1793,8 @@ def apply_sheet_row_to_form(form_data: dict, controls: dict, item: dict,
         _set_field(form_data, controls, FIELD_REFUND_NUMBER, _sheet_cell(raw, "AB"),
                    keywords=["折讓單號碼", "退款編號"], fallback_name="refundNumber", ui_logger=ui_logger)
         refund_flow = "儲值金" if status == "待返儲值金" else _sheet_refund_payway(raw)
-        _set_flow_field(form_data, controls, FIELD_REFUND_FLOW, refund_flow, "退款金流",
-                        keywords=["退款金流"], ui_logger=ui_logger)
+        _set_field(form_data, controls, FIELD_REFUND_FLOW, refund_flow,
+                   keywords=["退款金流"], ui_logger=ui_logger)
         refund_note = _build_refund_note(backend_note, refund_date)
         _set_field(form_data, controls, FIELD_REFUND_NOTE, refund_note,
                    keywords=["待退備註", "退款備註"], fallback_name="refundNote", ui_logger=ui_logger)
@@ -1893,8 +1810,8 @@ def apply_sheet_row_to_form(form_data: dict, controls: dict, item: dict,
         _set_field(form_data, controls, FIELD_CHARGE_DATE, charge_date,
                    keywords=["加收日期", "收款日期", "收款時間"], fallback_name="chargeDate", ui_logger=ui_logger)
         charge_payment = "儲值金" if status == "已扣儲值金" else _sheet_cell(raw, "R")
-        _set_flow_field(form_data, controls, FIELD_CHARGE_PAYMENT, charge_payment, "加收金流",
-                        keywords=["加收金流", "收款方式", "收款金流"], fallback_name="chargePayment", ui_logger=ui_logger)
+        _set_field(form_data, controls, FIELD_CHARGE_PAYMENT, charge_payment,
+                   keywords=["加收金流", "收款方式", "收款金流"], fallback_name="chargePayment", ui_logger=ui_logger)
         _set_field(form_data, controls, FIELD_CHARGE_AMOUNT, _sheet_cell(raw, "N"),
                    keywords=["加收金額", "收款金額"], fallback_name="chargeAmount", ui_logger=ui_logger)
         _set_field(form_data, controls, FIELD_CHARGE_INVOICE, charge_invoice,
@@ -1936,8 +1853,8 @@ def apply_sheet_row_to_form(form_data: dict, controls: dict, item: dict,
         _set_field(form_data, controls, FIELD_REFUND_NUMBER, _sheet_cell(raw, "AB"),
                    keywords=["折讓單號碼", "退款編號"], fallback_name="refundNumber", ui_logger=ui_logger)
         refund_flow = "儲值金" if status == "已返儲值金" else _sheet_refund_payway(raw)
-        _set_flow_field(form_data, controls, FIELD_REFUND_FLOW, refund_flow, "退款金流",
-                        keywords=["退款金流"], ui_logger=ui_logger)
+        _set_field(form_data, controls, FIELD_REFUND_FLOW, refund_flow,
+                   keywords=["退款金流"], ui_logger=ui_logger)
         refund_note = _build_refund_note(backend_note, refund_date)
         _set_field(form_data, controls, FIELD_REFUND_NOTE, refund_note,
                    keywords=["待退備註", "退款備註"], fallback_name="refundNote", ui_logger=ui_logger)
@@ -1950,56 +1867,43 @@ def apply_sheet_row_to_form(form_data: dict, controls: dict, item: dict,
     raise RuntimeError(f"不支援的 B 欄狀態：{status}")
 
 
-def _post_purchase_edit(order_no: str, session: requests.Session, apply, ui_logger=None) -> None:
-    """讀 purchase/edit/{purchase_id}，原樣帶回所有欄位 + CSRF token，套用 apply(form_data, controls, order) 後送出。"""
-    order = fetch_order_basic(order_no, session=session, ui_logger=ui_logger, by="orderNo")
-    if not order or not order.get("purchase_id"):
-        raise RuntimeError(f"找不到訂單 {order_no} 對應的 purchase_id")
-    edit_url = f"{BASE_URL}/purchase/edit/{order['purchase_id']}"
-    resp = session.get(edit_url, timeout=20)
-    resp.raise_for_status()
-    soup = BeautifulSoup(resp.text, "html.parser")
-    token_input = soup.select_one('input[name="_token"]')
-    token = token_input["value"] if token_input else ""
-    form_data, controls = _read_form_state(soup)
-    apply(form_data, controls, order)
-    form_data["_token"] = token
-    if ui_logger:
-        ui_logger(f"回填 {order_no}（purchase_id={order['purchase_id']}）")
-    post_resp = session.post(edit_url, data=form_data, timeout=20)
-    post_resp.raise_for_status()
-    if ui_logger:
-        ui_logger(f"✅ {order_no} 回填完成")
-
-
 def sync_one_to_purchase_edit(item: dict, session: requests.Session, ui_logger=None):
     """
     把清潔異動工作表單列 POST 回 purchase/edit/{purchase_id}。
-    - G 欄有兩張以上訂單（合併開立發票）：每張訂單都寫 發票號碼＝O、財務備註加註，不動加收／退款欄位
-    - 細項是異動發票／二聯改三聯：照狀態回填外，新發票（O）也寫進訂單發票號碼
+    需要先用訂單編號找到 purchase_id（用 fetch_order_basic 取得）。
     """
-    raw_row = item.get("raw") or []
-    orders = merged_order_numbers(item["order_no"], _sheet_cell(raw_row, "J"), _sheet_cell(raw_row, "K"),
-                                  merged=_sheet_cell(raw_row, "C").strip() in ("合併開立發票", "合併發票"))
-    if len(orders) >= 2:
-        for order_no in orders:
-            _post_purchase_edit(order_no, session, lambda form, controls, _order: apply_merged_invoice_to_form(
-                form, controls, item, orders, ui_logger=ui_logger), ui_logger=ui_logger)
-        return True
+    def log(msg):
+        if ui_logger:
+            ui_logger(msg)
 
-    raw = item["raw"]
-    detail = _sheet_cell(raw, "C").strip()
+    order_no = item["order_no"]
+    order = fetch_order_basic(order_no, session=session, ui_logger=ui_logger, by="orderNo")
+    if not order or not order.get("purchase_id"):
+        raise RuntimeError(f"找不到訂單 {order_no} 對應的 purchase_id")
 
-    def apply(form_data, controls, order):
-        apply_sheet_row_to_form(form_data, controls, item, order=order, ui_logger=ui_logger)
-        if detail in INVOICE_REPLACE_DETAILS:
-            _set_invoice_no(form_data, controls, _sheet_cell(raw, "O"), ui_logger=ui_logger)
+    purchase_id = order["purchase_id"]
+    edit_url = f"{BASE_URL}/purchase/edit/{purchase_id}"
 
-    _post_purchase_edit(orders[0] if orders else item["order_no"], session, apply, ui_logger=ui_logger)
+    # 取得編輯頁，拿出原本所有欄位值 + CSRF token，原樣帶回去（避免覆蓋掉沒提到的欄位）
+    resp = session.get(edit_url, timeout=20)
+    resp.raise_for_status()
+    soup = BeautifulSoup(resp.text, "html.parser")
+
+    token_input = soup.select_one('input[name="_token"]')
+    token = token_input["value"] if token_input else ""
+
+    form_data, controls = _read_form_state(soup)
+    apply_sheet_row_to_form(form_data, controls, item, order=order, ui_logger=ui_logger)
+    form_data["_token"] = token
+
+    log(f"回填 {order_no}（purchase_id={purchase_id}，Sheet B={item.get('status')}）")
+    post_resp = session.post(edit_url, data=form_data, timeout=20)
+    post_resp.raise_for_status()
+    log(f"✅ {order_no} 回填完成")
     return True
 
 
-def mark_sheet_row_done(region: str, sheet_row: int, status: str, ui_logger=None, merged_count: int = 0):
+def mark_sheet_row_done(region: str, sheet_row: int, status: str, ui_logger=None):
     """回填成功後標記處理時間；儲值金待處理狀態同步改為完成狀態。"""
     def log(msg):
         if ui_logger:
@@ -2007,7 +1911,7 @@ def mark_sheet_row_done(region: str, sheet_row: int, status: str, ui_logger=None
 
     ws = get_worksheet(region)
     done_status = STATUS_AFTER_SYNC.get(status, status)
-    update_status = f"更新系統（B欄：{done_status}）" + (f"｜合併{merged_count}張" if merged_count >= 2 else "")
+    update_status = f"更新系統（B欄：{done_status}）"
     updated_at = datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y-%m-%d %H:%M:%S")
     updates = [
         {"range": f"AD{sheet_row}", "values": [[updated_at]]},
@@ -2053,11 +1957,7 @@ def sync_pending_rows(region: str, selected_rows: list, session: requests.Sessio
         result["processed"] += 1
         try:
             sync_one_to_purchase_edit(item, session=session, ui_logger=ui_logger)
-            raw_row = item.get("raw") or []
-            merged = merged_order_numbers(item["order_no"], _sheet_cell(raw_row, "J"), _sheet_cell(raw_row, "K"),
-                                          merged=_sheet_cell(raw_row, "C").strip() in ("合併開立發票", "合併發票"))
-            mark_sheet_row_done(region, item["sheet_row"], item["status"], ui_logger=ui_logger,
-                                merged_count=len(merged) if len(merged) >= 2 else 0)
+            mark_sheet_row_done(region, item["sheet_row"], item["status"], ui_logger=ui_logger)
             result["success"] += 1
         except Exception as e:
             result["failed"] += 1

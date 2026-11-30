@@ -36,12 +36,9 @@ def scheduled_slots(config):
 
 
 def skip_reason(now, config, calendar):
+    # ATM 待付款排程遇例假日照常執行（週末／國定假日／補假不略過），
+    # calendar 參數保留僅為相容舊呼叫介面，不再用來判斷是否略過。
     now = now.astimezone(ZoneInfo(config["timezone"]))
-    key = now.date().isoformat()
-    if key not in calendar["days"]:
-        raise RuntimeError(f"缺少 {now.year} 年辦公日曆；請先更新日曆設定")
-    if now.weekday() >= 5 or calendar["days"][key]:
-        return "週末／國定假日／補假"
     slots = scheduled_slots(config)
     minute = now.hour * 60 + now.minute
     # 關機或睡眠期間錯過的輪次直接略過，不接受喚醒後的延遲補跑。
