@@ -260,13 +260,23 @@ def test_prepare_settlement_sheets_sets_date_and_year():
             calls.append(("copy", body["requests"][0]["copyPaste"]["destination"]["startColumnIndex"]))
 
     workflow = VipStoredValueWorkflow.__new__(VipStoredValueWorkflow)
-    messages = workflow.prepare_settlement_sheets("202701", Summary())
+    messages = workflow.prepare_settlement_sheets("202701", Summary(), today=date(2027, 2, 1))
     assert calls[0] == ("台北儲值金結算", "W1", "2027/1/31")
     assert ("copy", 27) in calls and ("台北儲值金結算", "AB1", 2027) in calls and ("桃園儲值金結算", "AB1", 2027) in calls
     assert len([m for m in messages if "新增 2027" in m]) == 2
     calls.clear()
-    workflow.prepare_settlement_sheets("202610", Summary())
+    workflow.prepare_settlement_sheets("202610", Summary(), today=date(2026, 11, 1))
     assert calls == [("台北儲值金結算", "W1", "2026/10/31")]
+    calls.clear()
+    workflow.prepare_settlement_sheets("202611", Summary(), today=date(2026, 11, 15))
+    assert calls == [("台北儲值金結算", "W1", "2026/11/15")]
+
+
+def test_settlement_date_is_run_day_capped_at_month_end():
+    from services.vip_workflow import settlement_date
+
+    assert settlement_date("202611", date(2026, 11, 15)) == "2026/11/15"
+    assert settlement_date("202611", date(2026, 12, 1)) == "2026/11/30"
 
 
 def test_review_block_parts():
@@ -281,6 +291,8 @@ def test_review_block_parts():
     ranges = [d["range"] for d in only_cash]
     assert not any("3:" in r for r in ranges) and "'現金缺口'!CD14" in ranges
     assert rm.same_day("2026/10/31", date(2026, 10, 31)) and not rm.same_day("2026/9/30", date(2026, 10, 31))
+    assert rm.same_month("2026/10/15", date(2026, 10, 31)) and rm.same_month("2026-10-31", date(2026, 10, 31))
+    assert not rm.same_month("2026/9/30", date(2026, 10, 31))
 
 
 def test_newebpay_plan_runs_only_checked_part():

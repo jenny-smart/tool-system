@@ -100,7 +100,12 @@ _NOISE_RE = re.compile(
     r"|^\s{2,}|^\[command\]|Requirement already|^Using cached|^Collecting|^Downloading|^Successfully installed"
     r"|^[=\-─━*#~]{3,}\s*$|版本：|^(GitHub 事件|GitHub cron|Log 目錄|Drive 根目錄|台北時間|執行任務|開始時間|結束時間|執行秒數)："
     r"|Log 已提交|沒有新的 Log 需要提交|沒有 logs 目錄|^\[登入\] 已登入|檸檬後台已登出$"
-    r"|已設定：|^(✅\s*)?已設定")
+    r"|已設定：|^(✅\s*)?已設定"
+    # 2026-12-01 Jenny：行事曆記結果不記 log——環境／過程訊息不列
+    r"|secrets (TOML|env) 注入失敗|已刪除重複舊檔|已上傳新檔|已寫入.*Log|^(✅\s*)?登入成功|scheduler 全部完成"
+    r"|Process completed with exit code")
+# 手機號碼不寫進行事曆（個資），同樣的訊息合併成一行「（共 N 筆）」
+_LONG_NUMBER_RE = re.compile(r"(?<![A-Za-z\d])09\d{8}(?!\d)")
 
 
 def fetch_job_log(job_id, repo: str = "", token: str = "") -> str:
@@ -154,6 +159,7 @@ def result_lines(log_text: str, limit: int = MAX_RESULT_LINES) -> list[str]:
         text = _URL_RE.sub("", text).strip()[:200]
         if text and (not lines or lines[-1] != text):
             lines.append(text)
+    lines = _merge_repeats(lines)
     # 程式有印「台北／客人備註：…」這種每區每種一行的結果時，SAVE／FINISH 摘要行就不重複列
     # 2026-11-24 Jenny：有這種結果行時只留結果行與 ❌／⚠️（過程訊息如「某週找到 0 筆」不列，行事曆只看結果）
     if any(_REGION_LINE_RE.match(t) for t in lines):
@@ -166,12 +172,22 @@ def result_lines(log_text: str, limit: int = MAX_RESULT_LINES) -> list[str]:
         keep = {i for i, t in enumerate(lines) if t.startswith(("❌", "⚠️"))}
         keep = set(sorted(keep)[:limit])
         for i in range(len(lines) - 1, -1, -1):
-            if len(keep) >= limit - 1:
+            if len(keep) >= limit:
                 break
             keep.add(i)
-        skipped = len(lines) - len(keep)
-        lines = [f"…（另有 {skipped} 行，見 GitHub）"] + [t for i, t in enumerate(lines) if i in keep]
+        lines = [t for i, t in enumerate(lines) if i in keep]
     return lines
+
+
+def _merge_repeats(lines: list[str]) -> list[str]:
+    """長數字（手機等）遮掉；遮掉後一樣的行合併成一行並註明筆數。"""
+    counts, order = {}, []
+    for text in lines:
+        key = _LONG_NUMBER_RE.sub("…", text)
+        if key not in counts:
+            order.append(key)
+        counts[key] = counts.get(key, 0) + 1
+    return [k + (f"（共 {counts[k]} 筆）" if counts[k] > 1 else "") for k in order]
 
 
 def parse_title(title: str) -> Optional[tuple[str, str]]:

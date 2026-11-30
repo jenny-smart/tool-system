@@ -164,8 +164,24 @@ def test_result_lines_truncates_long_output_and_keeps_errors():
            + "\n##[error]Process completed with exit code 1.")
     lines = cr.result_lines(log)
     assert len(lines) == cr.MAX_RESULT_LINES
-    assert lines[0].startswith("…（另有") and lines[1] == "⚠️ 第 0 筆失敗"
-    assert lines[-1] == "❌ Process completed with exit code 1."
+    assert lines[0] == "⚠️ 第 0 筆失敗" and lines[-1] == "第 99 筆已新增"
+    assert not any("另有" in t or "exit code" in t for t in lines)
+
+
+def test_result_lines_drop_log_noise_and_mask_phones():
+    """2026-12-01 Jenny：行事曆記結果不記 log；手機不寫進行事曆、同樣訊息合併。"""
+    log = "\n".join([
+        "2026-12-01T00:00:00Z ⚠️ 月排程 secrets TOML 注入失敗：No secrets found.",
+        "2026-12-01T00:00:00Z 🗑️ 已刪除重複舊檔：x.xlsx",
+        "2026-12-01T00:00:00Z ☁️ 已上傳新檔：x.xlsx → folder_id=abc",
+        "2026-12-01T00:00:00Z ✅ 已寫入月排程 Log",
+        "2026-12-01T00:00:00Z ✅ 登入成功：***",
+        "2026-12-01T00:00:00Z ⚠️ 手機 0900000001 查詢超過 3 頁，略過",
+        "2026-12-01T00:00:00Z ⚠️ 手機 0900000002 查詢超過 3 頁，略過",
+        "2026-12-01T00:00:00Z ✅ 成功地區：台北, 台中",
+        "2026-12-01T00:00:00Z scheduled_monthly scheduler 全部完成",
+    ])
+    assert cr.result_lines(log) == ["⚠️ 手機 … 查詢超過 3 頁，略過（共 2 筆）", "✅ 成功地區：台北, 台中"]
 
 
 def test_result_lines_skip_secret_checks_and_keep_todo_details():
