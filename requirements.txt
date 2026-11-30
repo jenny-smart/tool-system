@@ -8,6 +8,7 @@ google-auth-oauthlib>=1.2.0
 pandas>=2.2.2
 openpyxl>=3.1.5
 python-dateutil>=2.9.0
+pytz  # salary-system modules（金流對帳）要用；pandas 3 起不再附帶
 PyYAML>=6.0.2
 
 requests>=2.32.0
