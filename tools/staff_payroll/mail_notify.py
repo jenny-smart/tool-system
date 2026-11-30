@@ -3,7 +3,7 @@
 
 根目錄》YYYY薪資》YYYY內勤薪資名冊
 
-這支程式只整理名冊／收件清單，不寄信；寄信是另一套機制觸發（跟這支程式無關）。
+這支程式只整理名冊／收件清單，不寄信；寄信用「內勤薪資單寄信」（mail_send.py，Gmail 直接寄出）。
 
 流程：
 1. mail 工作表 A2:An：依序把「台北」「桃園」員工個資 J欄=='Y' 的內勤員工姓名接起來
@@ -39,6 +39,17 @@ from . import AREAS, roster_sheet_name, yyyymm_to_year
 from ._shared import EMPLOYEE_WS, PAYROLL_WS, open_area_summary as _open_area_summary, open_year_folder
 
 MAIL_WS = "mail"
+STATUS_RANGE = "F1:I"  # 內勤薪資單寄信寫入的狀態欄（mail_send.STATUS_COL～LAST_COL）
+
+
+def _guard_already_sent(month_ws) -> None:
+    """當月分頁已經有寄出紀錄（F 欄發送時間）就不重建：重排 B:D 會讓狀態對到別人。"""
+    sent = [v for v in month_ws.col_values(6)[1:] if str(v).strip()]
+    if sent:
+        raise RuntimeError(
+            f"「{month_ws.title}」分頁已有 {len(sent)} 列寄出紀錄，不重建名單（避免寄信狀態對錯人）。"
+            f"若確定要重建，請先手動清空該分頁 F:I。"
+        )
 
 
 def _open_roster(drive: DriveService, sheets: SheetsService, year: int):
@@ -139,8 +150,12 @@ def ensure_month_tab(sheets: SheetsService, roster_spreadsheet, yyyymm: str):
             ) from exc
 
         month_ws = roster_spreadsheet.duplicate_sheet(source_ws.id, new_sheet_name=yyyymm)
-        month_ws.delete_columns(6)  # F 欄：上個月的寄信狀態不該帶到新月份
+        # F:I 是寄信狀態（舊的 mail merge「Merge status」或內勤薪資單寄信的發送時間／狀態／threadId），
+        # 上個月的狀態不該帶到新月份，整塊清掉（含表頭，寄信時會重寫表頭）
+        month_ws.batch_clear([STATUS_RANGE])
         month_ws.update_acell("D1", yyyymm)
+    else:
+        _guard_already_sent(month_ws)
 
     sheets.clear_from_row(month_ws, start_row=2, start_col=2, end_col=3)  # 清空 B2:C
     return month_ws

@@ -26,7 +26,7 @@
 
 UI 操作順序：**選擇地區（全部或單一） → 選擇年月 YYYYMM → 選擇功能**
 
-四個功能：內勤結算 / 內勤PDF產出 / 內勤薪資單通知信 / 內勤元大帳戶
+五個功能：內勤結算 / 內勤PDF產出 / 內勤薪資單通知信 / 內勤薪資單寄信 / 內勤元大帳戶
 
 ---
 
@@ -39,6 +39,7 @@ UI 操作順序：**選擇地區（全部或單一） → 選擇年月 YYYYMM �
 | `settlement.py` | 內勤結算 | ✅ 完成 |
 | `pdf_export.py` | 內勤PDF產出 | ✅ 完成 |
 | `mail_notify.py` | 內勤薪資單通知信 | ✅ 完成 |
+| `mail_send.py` | 內勤薪資單寄信（Gmail） | ✅ 完成 |
 | `yuanta_account.py` | 內勤元大帳戶 | ✅ 完成 |
 | toolapp.py 選單串接 | 把上面功能掛進現有選單 | ✅ 完成（`system_type = "staff_payroll"`，PR #79、#80） |
 
@@ -76,6 +77,18 @@ UI 操作順序：**選擇地區（全部或單一） → 選擇年月 YYYYMM �
 已確認的名單邏輯：只看「員工個資」J欄是否為 Y（在職/適用旗標），不是看薪資單 D3:D 當月是否勾選發薪；這支程式只整理名冊/收件清單，不寄信，寄信是另一套機制觸發，跟這支程式無關。
 
 **尚未驗證的假設：** 「薪資單」C3:C（連結）目前沒有其他程式會寫入，這裡假設是既有維護在該工作表上的資料；如果實際欄位不是這樣，調整 `mail_notify._read_payroll_names_and_links()` 的欄位索引即可。
+
+### 3-1. 內勤薪資單寄信（`mail_send.py`）— Gmail 直接寄出
+
+做法同 salary-system 承攬費通知信（`modules/service_fee_sender.py`），取代原本名冊上的 mail merge（舊分頁 F 欄 Merge status）。
+
+- 來源：名冊當月 `YYYYMM` 分頁：A mail｜B name｜C link｜D 地區｜E memo（＝主旨）
+- 寫回：F 發送時間｜G 狀態｜H 狀態時間｜I Gmail threadId；F 有值不重寄，寄前也查寄件備份避免重複
+- 寄前逐列核對：Email 格式、主旨＝`YYYYMM…_地區薪資單_姓名`、連結的 Drive 實際檔名＝`YYYYMM地區薪資單_姓名.pdf`；任何一列不符整批不寄
+- 測試：填「測試收件信箱」→ 跟正式寄信同一個函式 `send_payslip_mails()`，同樣核對、同樣內文，只差收件人、主旨加【測試】、只寄第一封、不寫回
+- 正式寄出要勾「我已確認名單與內容，要正式寄出」
+- 寄件信箱預設 `salary.lemon@gmail.com`（secrets `STAFF_PAYROLL_GMAIL_MAILBOX` 可改）；授權 token 讀 secrets `REGION_GMAIL_TOKENS`（與 salary-system 同格式，可共用；也可另設 `STAFF_PAYROLL_GMAIL_TOKENS`），用 `scripts/get_gmail_token.py` 登入寄件信箱取得
+- 「內勤薪資單通知信」複製上月分頁時改成清空 F:I（原本刪 F 欄）；當月分頁已有寄出紀錄時不重建名單，避免狀態對錯人
 
 ### 4. 內勤元大帳戶（`yuanta_account.py`）— 已完成
 
