@@ -537,6 +537,18 @@ def run_accounting_reminder(today: date) -> int:
     return 0
 
 
+def install_google_retry() -> None:
+    """Google 每分鐘讀／寫上限（429）自動等一下再重試。2026-12-01 00:40 儲值金完整流程最後一步寫
+    「計算完成時間」撞到寫入上限就整個失敗，沒有貼到 review；排程原本沒裝重試。"""
+    try:
+        from services.google_api_retry import install_googleapiclient_retry, install_gspread_retry
+
+        install_gspread_retry()
+        install_googleapiclient_retry()
+    except Exception as exc:
+        log(f"⚠️ 無法安裝 Google API 重試：{exc}")
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="每月財務排程")
     parser.add_argument("target", choices=TARGETS)
@@ -544,6 +556,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     today = date.fromisoformat(args.date) if args.date else datetime.now(TW_TZ).date()
     log(f"每月財務排程：{args.target}｜執行日 {today}")
+    install_google_retry()
     return globals()[f"run_{args.target}"](today)
 
 
