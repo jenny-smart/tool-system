@@ -1,0 +1,83 @@
+⚠️ 月排程 secrets TOML 注入失敗：No secrets found. Valid paths for a secrets.toml file or secret directories are: /home/runner/.streamlit/secrets.toml, /home/runner/work/tool-system/tool-system/.streamlit/secrets.toml
+⚠️ 月排程 secrets env 注入失敗：No secrets found. Valid paths for a secrets.toml file or secret directories are: /home/runner/.streamlit/secrets.toml, /home/runner/work/tool-system/tool-system/.streamlit/secrets.toml
+📁 月排程年度資料夾：2026專員承攬服務費 (1TnV_tpDnaSwPDDvjq8AtGL6uRC0OwGUK)
+📂 月排程總根目錄：1t0B8BdUKBvaS6TM40-hpodUnxeZr3eWe
+📂 本次使用年度：2026
+📂 本次年度 folder_id：1TnV_tpDnaSwPDDvjq8AtGL6uRC0OwGUK
+📝 月排程打卡：已退款 / running
+⚠️ 月排程 secrets TOML 注入失敗：No secrets found. Valid paths for a secrets.toml file or secret directories are: /home/runner/.streamlit/secrets.toml, /home/runner/work/tool-system/tool-system/.streamlit/secrets.toml
+⚠️ 月排程 secrets env 注入失敗：No secrets found. Valid paths for a secrets.toml file or secret directories are: /home/runner/.streamlit/secrets.toml, /home/runner/work/tool-system/tool-system/.streamlit/secrets.toml
+OAuth env ready = True
+OAuth bootstrap forced = True
+Command: Python bootstrap -> /home/runner/work/tool-system/tool-system/tools/scheduled_monthly/refund_report.py
+📌 功能：已退款
+📌 版本：0704_v3
+📌 期別：202611-2
+📌 存取期間：退款/加收：2026-11-01 ~ 2026-11-30
+📌 執行區域：all
+📌 月排程總根目錄：1TnV_tpDnaSwPDDvjq8AtGL6uRC0OwGUK
+
+=== 處理 台北 ===
+✅ 登入成功：jenny@lemonclean.com.tw
+📁 使用既有資料夾：01.台北專員 / 1kJTGZYpgXBPlyR4SjRKoP0-sK30MhAfW
+📁 區域資料夾：台北 / 01.台北專員 / 1kJTGZYpgXBPlyR4SjRKoP0-sK30MhAfW
+📁 使用既有資料夾：202611-2 / 1BW2ptQ09w8a3IOIcWkudOw_W8YcvYLcN
+✅ 保留公式與格式：/tmp/tmpii6e7f7v/202611-2已退款全部加收-台北.xlsx
+✅ 保留公式與格式：/tmp/tmpii6e7f7v/202611-2已退款全部退款-台北.xlsx
+☁️ 已上傳新檔：202611-2已退款全部加收-台北.xlsx → folder_id=1BW2ptQ09w8a3IOIcWkudOw_W8YcvYLcN https://docs.google.com/spreadsheets/d/1yMDntoBOOmRgXqiWAcsE11L74IjcTDyd/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+☁️ 已上傳新檔：202611-2已退款全部退款-台北.xlsx → folder_id=1BW2ptQ09w8a3IOIcWkudOw_W8YcvYLcN https://docs.google.com/spreadsheets/d/1CCYQ9DbnmOG7MoHTElwplrJwfCLnVfQX/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+✅ 已寫入月排程 Log
+
+=== 處理 台中 ===
+✅ 登入成功：jenny.tc@lemonclean.com.tw
+📁 使用既有資料夾：02.台中專員 / 1peMrCBDFJ2-sSKUzuc0X5p0Mc3g0VPrG
+📁 區域資料夾：台中 / 02.台中專員 / 1peMrCBDFJ2-sSKUzuc0X5p0Mc3g0VPrG
+📁 使用既有資料夾：202611-2 / 1URBrNPbDmC76wMZ5uULXKSMd0ZkI6Odg
+✅ 保留公式與格式：/tmp/tmpmux264ey/202611-2已退款全部加收-台中.xlsx
+✅ 保留公式與格式：/tmp/tmpmux264ey/202611-2已退款全部退款-台中.xlsx
+☁️ 已上傳新檔：202611-2已退款全部加收-台中.xlsx → folder_id=1URBrNPbDmC76wMZ5uULXKSMd0ZkI6Odg https://docs.google.com/spreadsheets/d/1ALORreDnC1fkRDs_iZeZ9XQbz5HOAla3/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+☁️ 已上傳新檔：202611-2已退款全部退款-台中.xlsx → folder_id=1URBrNPbDmC76wMZ5uULXKSMd0ZkI6Odg https://docs.google.com/spreadsheets/d/1NzineJno-NQSVQZIv2mPW-JJo_BJ1Vbv/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+✅ 已寫入月排程 Log
+
+=== 處理 桃園 ===
+✅ 登入成功：jenny.tyc@lemonclean.com.tw
+📁 使用既有資料夾：03.桃園專員 / 18Patt1SGG_6CWCqSaNgYNoDC4O0p5Vpm
+📁 區域資料夾：桃園 / 03.桃園專員 / 18Patt1SGG_6CWCqSaNgYNoDC4O0p5Vpm
+📁 使用既有資料夾：202611-2 / 1vSzCuhckNYfF2IfGGweuxch-uBsELGnd
+✅ 保留公式與格式：/tmp/tmppcqhu4sq/202611-2已退款全部加收-桃園.xlsx
+✅ 保留公式與格式：/tmp/tmppcqhu4sq/202611-2已退款全部退款-桃園.xlsx
+☁️ 已上傳新檔：202611-2已退款全部加收-桃園.xlsx → folder_id=1vSzCuhckNYfF2IfGGweuxch-uBsELGnd https://docs.google.com/spreadsheets/d/1e85q_SR1Oh-4D0nwy6diHcuSdjuJLz3j/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+☁️ 已上傳新檔：202611-2已退款全部退款-桃園.xlsx → folder_id=1vSzCuhckNYfF2IfGGweuxch-uBsELGnd https://docs.google.com/spreadsheets/d/1lwr19NFZz04Ana4QEkzoP1F8rygW8BYs/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+✅ 已寫入月排程 Log
+
+=== 處理 新竹 ===
+✅ 登入成功：jenny.hc@lemonclean.com.tw
+📁 使用既有資料夾：04.新竹專員 / 1rnCtWrw3AUvn1PCj1NKsLtbM5UrWKuiI
+📁 區域資料夾：新竹 / 04.新竹專員 / 1rnCtWrw3AUvn1PCj1NKsLtbM5UrWKuiI
+📁 使用既有資料夾：202611-2 / 17H91CNtEKvnsXJt5WDPeYA2JyAbIcjM_
+✅ 保留公式與格式：/tmp/tmp3n507dpd/202611-2已退款全部加收-新竹.xlsx
+✅ 保留公式與格式：/tmp/tmp3n507dpd/202611-2已退款全部退款-新竹.xlsx
+☁️ 已上傳新檔：202611-2已退款全部加收-新竹.xlsx → folder_id=17H91CNtEKvnsXJt5WDPeYA2JyAbIcjM_ https://docs.google.com/spreadsheets/d/1NWR0ep9bwD28H6ANd7ouOhgslAkX7jLM/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+☁️ 已上傳新檔：202611-2已退款全部退款-新竹.xlsx → folder_id=17H91CNtEKvnsXJt5WDPeYA2JyAbIcjM_ https://docs.google.com/spreadsheets/d/1wRIP9kCqhi1AWyj2i9LverCHi48Wg_ES/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+✅ 已寫入月排程 Log
+
+=== 處理 高雄 ===
+✅ 登入成功：jenny.hc@lemonclean.com.tw
+📁 使用既有資料夾：05.高雄專員 / 1nq6vgxVd1DNna72SSoa08L_DkiTSqLpF
+📁 區域資料夾：高雄 / 05.高雄專員 / 1nq6vgxVd1DNna72SSoa08L_DkiTSqLpF
+📁 使用既有資料夾：202611-2 / 1NbPyx2V7DlcY5oAyQOQjeY6S2xyo8HaR
+✅ 已退款全部加收：台南接入高雄並去重 → 202611-2-已退款全部加收-高雄.xlsx
+✅ 已退款全部退款：台南接入高雄並去重 → 202611-2-已退款全部退款-高雄.xlsx
+☁️ 已上傳新檔：202611-2-已退款全部加收-原台南.xlsx → folder_id=1NbPyx2V7DlcY5oAyQOQjeY6S2xyo8HaR https://docs.google.com/spreadsheets/d/1w5g-3NE2yGTtv_iD89JDJP5ox0P6UL7s/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+☁️ 已上傳新檔：202611-2-已退款全部加收-原高雄.xlsx → folder_id=1NbPyx2V7DlcY5oAyQOQjeY6S2xyo8HaR https://docs.google.com/spreadsheets/d/1uSUrSw-4DfsF1QvJOhj5owJgrmlVglOt/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+☁️ 已上傳新檔：202611-2-已退款全部加收-高雄.xlsx → folder_id=1NbPyx2V7DlcY5oAyQOQjeY6S2xyo8HaR https://docs.google.com/spreadsheets/d/18mUv234akSBkDBrHE_uUbkHqvzrv8wS3/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+☁️ 已上傳新檔：202611-2-已退款全部退款-原台南.xlsx → folder_id=1NbPyx2V7DlcY5oAyQOQjeY6S2xyo8HaR https://docs.google.com/spreadsheets/d/1BLLc0LJ7GthqlXqNnCee2B17Lv6vMgzy/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+☁️ 已上傳新檔：202611-2-已退款全部退款-原高雄.xlsx → folder_id=1NbPyx2V7DlcY5oAyQOQjeY6S2xyo8HaR https://docs.google.com/spreadsheets/d/1ijzcwO1-1YvV1d68Iy-CL03mbEce8_Mb/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+☁️ 已上傳新檔：202611-2-已退款全部退款-高雄.xlsx → folder_id=1NbPyx2V7DlcY5oAyQOQjeY6S2xyo8HaR https://docs.google.com/spreadsheets/d/1clYQe5ILn3bOAAMNvWRPKKwkKDWbqzw8/edit?usp=drivesdk&ouid=101667783075862487943&rtpof=true&sd=true
+✅ 已寫入月排程 Log
+
+✅ 成功地區：台北, 台中, 桃園, 新竹, 高雄
+🎉 已退款 全部完成
+
+📝 月排程打卡：已退款 / success
+scheduled_monthly scheduler 全部完成
