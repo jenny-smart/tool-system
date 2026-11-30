@@ -173,7 +173,7 @@ YEAR_SCAN_RANGE = "A1:BZ40"
 def settlement_date(period: str, today: Optional[date] = None) -> str:
     """結算日＝執行當天（台灣時間）；每月 1 日凌晨的排程結算的是上個月，填前一天（上個月月底）。
     11/15 跑 → 2026/11/15；12/1 跑 → 2026/11/30；12/13 跑 → 2026/12/13。
-    review 現金缺口只在結算日落在期別那個月時才貼（12/13 補跑 202611 不更新 review 11 月）。"""
+    review 現金缺口只在結算日＝期別月底（也就是 1 日跑）時才貼；11/15、12/13 跑都不更新 review。"""
     today = today or datetime.now(TW_TZ).date()
     day = today - timedelta(days=1) if today.day == 1 else today
     return f"{day.year}/{day.month}/{day.day}"

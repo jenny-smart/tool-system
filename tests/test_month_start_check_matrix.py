@@ -292,8 +292,7 @@ def test_review_block_parts():
     ranges = [d["range"] for d in only_cash]
     assert not any("3:" in r for r in ranges) and "'現金缺口'!CD14" in ranges
     assert rm.same_day("2026/10/31", date(2026, 10, 31)) and not rm.same_day("2026/9/30", date(2026, 10, 31))
-    assert rm.same_month("2026/10/15", date(2026, 10, 31)) and rm.same_month("2026-10-31", date(2026, 10, 31))
-    assert not rm.same_month("2026/9/30", date(2026, 10, 31))
+    assert not rm.same_day("2026/10/15", date(2026, 10, 31))  # 月中跑（W1＝當天）不貼 review
 
 
 def test_newebpay_plan_runs_only_checked_part():

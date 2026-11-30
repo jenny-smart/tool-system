@@ -293,8 +293,8 @@ def _find_vip_summary(period: str) -> Optional[str]:
 
 
 def vip_summary_block(period: str, month_end: date, log: Callable[[str], None] = print) -> list[list]:
-    """讀彙整檔 VIP總表 O3:U10；VIP總表 O2（＝台北儲值金結算 W1＝彙整當天）不在這個月＝還沒彙整（是上個月複製來的），不讀。
-    月中試跑（11/15 跑 202611）O2＝11/15，一樣貼到 review 11 月；12/13 補跑 202611 時 O2＝12/13，不貼。"""
+    """讀彙整檔 VIP總表 O3:U10；VIP總表 O2（＝台北儲值金結算 W1）不是這個月底就不讀。
+    W1 只有每月 1 日跑才會是上個月月底，其他天跑（11/15、12/13）W1＝當天 → 不更新 review（2026-12-01 Jenny）。"""
     from services.google_auth import get_sheets_service as oauth_sheets
 
     vip_id = _find_vip_summary(period)
@@ -304,21 +304,11 @@ def vip_summary_block(period: str, month_end: date, log: Callable[[str], None] =
     raw = oauth_sheets().spreadsheets().values().get(
         spreadsheetId=vip_id, range=f"'{VIP_SUMMARY_SHEET}'!{VIP_SUMMARY_DATE_RANGE}",
         valueRenderOption="UNFORMATTED_VALUE", dateTimeRenderOption="FORMATTED_STRING").execute().get("values", [])
-    if not same_month(raw[0][0] if raw and raw[0] else "", month_end):
+    if not same_day(raw[0][0] if raw and raw[0] else "", month_end):
         log(f"⚠️ {period}VIP儲值金彙整 的 VIP總表 日期是 {raw[0][0] if raw and raw[0] else '空白'}，"
-            f"不是 {month_end:%Y/%m} 的日期（還沒彙整完），儲值金那幾列先不寫")
+            f"不是 {month_end:%Y/%m/%d}（還沒彙整完），儲值金那幾列先不寫")
         return []
     return raw[1:]
-
-
-def same_month(value, month_end: date) -> bool:
-    """value 是 month_end 那個月、而且不晚於月底的日期。"""
-    text = str(value or "").strip().replace("-", "/")
-    try:
-        y, m, d = (int(x) for x in text.split(" ")[0].split("/"))
-    except ValueError:
-        return False
-    return (y, m) == (month_end.year, month_end.month) and 1 <= d <= month_end.day
 
 
 def same_day(value, day: date) -> bool:
