@@ -4,11 +4,14 @@
    （儲值金扣款／折扣後 0 元的訂單不用開；發票號碼寫「不開發票」「不開立發票」是刻意不開，不算）
 2. 已加收：加收日期、加收金流、加收發票日期、加收發票號碼、加收金額 都要填
 3. 已部分退款／已全額退款：退款日期、退款金流、退款金額、折讓單號 都要填（退款金額 0 不用折讓單號）
+4. 2026-11-30 Jenny：扣／返儲值金（加收／退款金流是「儲值金」，或金流空白但付款方式是儲值金）沒有發票，
+   不用加收發票日期、加收發票號碼、折讓單號；子列「訂單編號-1」與主單同一筆，只列一次。
 
 上傳的訂單檔：有加收／退款狀態的列整列淺黃底，缺的格子紅底。
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 PAID = "已付款"
@@ -48,6 +51,17 @@ def _column(columns: list, *names: str):
     return None
 
 
+def _stored_value(get, flow_field: str) -> bool:
+    """扣／返儲值金：金流寫儲值金，或金流空白而付款方式是儲值金（沒有發票，不用發票／折讓單號）。"""
+    flow = get(flow_field)
+    return "儲值金" in flow or (not flow and "儲值金" in get("付款方式"))
+
+
+def base_order_no(order: str) -> str:
+    """「LC00221492-1」是 LC00221492 的子列，同一筆訂單。"""
+    return re.sub(r"-\d+$", "", order)
+
+
 def row_issues(get) -> tuple[bool, list[tuple[str, list[str], str]]]:
     """get(欄名)→格子文字。回傳 (有加收／退款狀態, [(類型, 缺的欄位, 金額)])。"""
     issues = []
@@ -56,11 +70,14 @@ def row_issues(get) -> tuple[bool, list[tuple[str, list[str], str]]]:
     charged = get("加收狀態") in CHARGED
     refunded = get("待退狀態") in REFUNDED
     if charged:
-        missing = [f for f in CHARGE_FIELDS if not get(f)]
+        fields = [f for f in CHARGE_FIELDS if not (_stored_value(get, "加收金流") and "發票" in f)]
+        missing = [f for f in fields if not get(f)]
         if missing:
             issues.append((f"{get('加收狀態')}資料不完整", missing, get("加收金額")))
     if refunded:
         fields = REFUND_FIELDS if _amount(get("退款金額")) != 0 or not get("退款金額") else REFUND_FIELDS[:3]
+        if _stored_value(get, "退款金流"):
+            fields = [f for f in fields if f != "折讓單號"]
         missing = [f for f in fields if not get(f)]
         if missing:
             issues.append((f"{get('待退狀態')}資料不完整", missing, get("退款金額")))
@@ -81,7 +98,7 @@ def find_uninvoiced(df) -> list[dict[str, str]]:
     for _i, row in df.iterrows():
         def get(name, row=row):
             return _text(row[col[name]]) if col.get(name) is not None else ""
-        order = get("訂單編號")
+        order = base_order_no(get("訂單編號"))
         if not order:
             continue
         for kind, missing, amount in row_issues(get)[1]:
