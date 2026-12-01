@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-01 08:03:39",
+  "updated_at": "2026-12-01 09:49:24",
   "df4_rows": 6,
   "daily_rows": 775,
   "next_month_daily_rows": 775,
@@ -13,5 +13,7 @@
   "order_start_date": "2026-12-01",
   "order_end_date": "2026-12-01",
   "error": null,
-  "trigger": "schedule"
+  "trigger": "dashboard",
+  "order_date_updated_at": "2026-12-01 09:49:24",
+  "order_date_error": null
 }
