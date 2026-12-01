@@ -71,7 +71,6 @@ DISPLAY_LABELS = {
     "refund_report": "已退款（每月限執行一次，除非手動執行）",
     "prepaid_report": "預收（每月限執行一次，除非手動執行）",
     "cetustek_download": "鯨躍發票（每月各區鯨躍發票下載）",
-    "paper": "發票紙本及中獎發票作業（記入表單）",
     "pdf": "統編發票PDF（目前僅台中）",
     "newebpay_files": "藍新收／退款",
     "fixed_remit": "各區固定費用",
@@ -102,8 +101,38 @@ def cetustek_download_cells(names, period: str, not_before: Optional[date] = Non
     return cells
 
 
+def prize_download_cells(names, prize: str, not_before: Optional[date] = None) -> dict[str, tuple[str, str]]:
+    """雙月中獎發票：Drive 有「{中獎期別}中獎發票-{地區}.zip」且是 not_before 以後下載的。"""
+    times = names if isinstance(names, dict) else {}
+    cells = {}
+    for area in AREAS:
+        name = f"{prize}中獎發票-{area}.zip"
+        if name not in names:
+            cells[area] = (FAIL, "Drive 沒有中獎清冊")
+        elif too_early(times.get(name), not_before):
+            cells[area] = (FAIL, f"{run_date(times[name]):%m/%d} 下載；{_early_text(not_before)}")
+        else:
+            cells[area] = (OK, "已下載歸檔")
+    return cells
+
+
+def merge_update_cells(paper: dict, prize: dict) -> dict[str, tuple[str, str]]:
+    """紙本發票更新＋中獎發票更新：兩個都成功才算完成（沒有中獎期別時只看紙本）。"""
+    cells = {}
+    for area in AREAS:
+        parts = [("紙本", paper.get(area, (NA, "")))] + ([("中獎", prize.get(area, (NA, "")))] if prize else [])
+        needed = [(name, cell) for name, cell in parts if cell[0] != NA]
+        if not needed:
+            cells[area] = (NA, "")
+        elif all(cell[0] == OK for _n, cell in needed):
+            cells[area] = (OK, "＋".join(f"{name} {cell[1]}" for name, cell in needed))
+        else:
+            cells[area] = (FAIL, "；".join(f"{name}：{cell[1]}" for name, cell in needed if cell[0] != OK))
+    return cells
+
+
 def fixed_remit_row(period: str, status, err: str = "") -> dict:
-    """各區固定費用匯款（每月 10 日排程，匯上個月那欄）：只顯示、不在月初提醒。"""
+    """各區固定費用匯款（記帳月份＝執行月份；月初 1 日執行的是前一月＝期別）：只顯示、不在月初提醒。"""
     label = "各區固定費用"
     if status is None:
         return make_row("fixed_remit", label, _error_cells(err), "", required=REMIT_AREAS, remind=False)
@@ -525,16 +554,25 @@ def collect_rows(day: date, log: Callable[[str], None] = print, readers: Optiona
     rows.append(make_row("cetustek_download", "鯨躍發票", _agent_wait(cells, cetustek_wait), "cetustek_download"))
 
     ei_log, err = read("鯨躍發票更新Log", lambda: _read_master(EI_LOG_SHEET, "A:G"))
-    cells = ei_log_cells(ei_log, "紙本發票更新", period, not_before=day) if ei_log is not None else _error_cells(err)
-    rows.append(make_row("paper", "發票紙本", _agent_wait(cells, cetustek_wait), "invoice_update"))
     prize = previous_prize_period(period)
+    # 2026-12-02 Jenny：「雙月中獎發票」＝鯨躍中獎清冊下載（Drive {期別}中獎發票-{地區}.zip）；
+    # 「發票紙本及中獎發票更新作業」＝紙本發票更新＋中獎發票更新（寫進年度發票檔）
     if prize:
-        cells = ei_log_cells(ei_log, "中獎發票更新", prize, not_before=day) if ei_log is not None else _error_cells(err)
+        names, name_err = read("鯨躍中獎發票檔", lambda: _drive_names(f"{prize}中獎發票-"))
+        cells = prize_download_cells(names, prize, day) if names is not None else _error_cells(name_err)
         rows.append(make_row("prize", f"雙月中獎發票（{prize[4:6]}-{prize[6:]}）", _agent_wait(cells, cetustek_wait),
-                             "invoice_update", extra={"prize_period": prize}))
+                             "cetustek_download", extra={"prize_period": prize}))
     else:
         rows.append(make_row("prize", "雙月中獎發票", {a: (NA, "雙月沒有") for a in AREAS}, "",
                              note=f"{period} 是雙月，沒有單月中獎發票"))
+    if ei_log is None:
+        cells = _error_cells(err)
+    else:
+        paper_cells = ei_log_cells(ei_log, "紙本發票更新", period, not_before=day)
+        prize_cells = ei_log_cells(ei_log, "中獎發票更新", prize, not_before=day) if prize else {}
+        cells = merge_update_cells(paper_cells, prize_cells)
+    rows.append(make_row("paper", "發票紙本及中獎發票更新作業", _agent_wait(cells, cetustek_wait), "invoice_update",
+                         extra={"prize_period": prize or ""}))
     cells = ei_log_cells(ei_log, "紙本發票PDF建檔", period, PDF_AREAS, not_before=day) if ei_log is not None \
         else _error_cells(err)
     rows.append(make_row("pdf", "發票PDF（台中有統編）", _agent_wait(cells, cetustek_wait), "pdf", required=PDF_AREAS))
@@ -804,7 +842,7 @@ def run_rows(rows: list[dict], day: date, create_task, log: Callable[[str], None
         except Exception as exc:
             messages.append(f"❌ {VIP_LABEL}：{exc}")
     run_monthly_jobs([key for key, _label, _target in MONTHLY_JOBS if key not in VIP_SOURCE_JOBS])
-    if "cetustek_download" in by_key and "cetustek_download" not in steps:
+    if ("cetustek_download" in by_key or "prize" in by_key) and "cetustek_download" not in steps:
         steps.append("cetustek_download")  # 全區一起下載（每區登入一次），下載完自動更新紙本／中獎
     for key in ("revenue_cash_flow", "revenue_export"):
         row = by_key.get(key)
@@ -830,22 +868,24 @@ def run_rows(rows: list[dict], day: date, create_task, log: Callable[[str], None
             messages.append("✅ 固定費用：" + "、".join(f"{a} 新增 {n} 筆" for a, n in added.items()))
         except Exception as exc:
             messages.append(f"❌ 固定費用：{exc}")
-    for key in ("paper", "prize"):
-        row = by_key.get(key)
-        if row and "cetustek_download" in by_key:
-            messages.append(f"ℹ️ {row['label']}：鯨躍下載完會自動更新，不另外執行")
-            continue
-        for area in (row or {}).get("todo", []):
-            try:
-                count = update_invoice(key, area, row.get("prize_period", period))
-                messages.append(f"✅ {row['label']}／{area}：{count} 筆")
-            except Exception as exc:
-                if "找不到檔案" in str(exc):  # Drive 還沒有鯨躍檔：排入鯨躍下載（下載完會自動更新）
-                    if "cetustek_download" not in steps:
-                        steps.append("cetustek_download")
-                    messages.append(f"ℹ️ {row['label']}／{area}：Drive 還沒有鯨躍檔，改排入鯨躍下載")
-                else:
-                    messages.append(f"❌ {row['label']}／{area}：{str(exc)[:200]}")
+    row = by_key.get("paper")
+    if row and "cetustek_download" in steps:
+        messages.append(f"ℹ️ {row['label']}：鯨躍下載完會自動更新紙本／中獎，不另外執行")
+    elif row:
+        # 紙本發票更新＋中獎發票更新（有中獎期別才做中獎）
+        kinds = [("paper", period, "紙本")] + ([("prize", row["prize_period"], "中獎")] if row.get("prize_period") else [])
+        for area in row.get("todo", []):
+            for kind, kind_period, name in kinds:
+                try:
+                    count = update_invoice(kind, area, kind_period)
+                    messages.append(f"✅ {row['label']}／{area}／{name}：{count} 筆")
+                except Exception as exc:
+                    if "找不到檔案" in str(exc):  # Drive 還沒有鯨躍檔：排入鯨躍下載（下載完會自動更新）
+                        if "cetustek_download" not in steps:
+                            steps.append("cetustek_download")
+                        messages.append(f"ℹ️ {row['label']}／{area}／{name}：Drive 還沒有鯨躍檔，改排入鯨躍下載")
+                    else:
+                        messages.append(f"❌ {row['label']}／{area}／{name}：{str(exc)[:200]}")
     remit_row = by_key.get("fixed_remit")
     for area in (remit_row or {}).get("todo", []):
         info = remit_row.get("remit", {}).get(area, {})

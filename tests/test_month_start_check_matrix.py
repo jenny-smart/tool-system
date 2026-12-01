@@ -545,3 +545,23 @@ def test_execution_month_maps_to_previous_month():
 
     assert data_month("202612") == "202611" and data_month("202601") == "202512"
     assert data_month("2026-12") == "" and data_month("202613") == ""
+
+
+def test_paper_row_is_paper_plus_prize_update_and_prize_row_is_download():
+    """2026-12-02 Jenny：發票紙本及中獎發票更新作業＝紙本發票更新＋中獎發票更新；雙月中獎發票＝中獎清冊下載。"""
+    ei = EI_LOG[:1] + [["t", "紙本發票更新", a, "202611", "成功", "3", ""] for a in chk.AREAS] + \
+        [["t", "中獎發票更新", a, "20260910", "成功", "1", ""] for a in chk.AREAS if a != "桃園"]
+    day = date(2026, 12, 1)
+    rows = {r["key"]: r for r in chk.collect_rows(day, log=lambda _t: None, readers=readers(**{
+        "鯨躍發票更新Log": lambda: ei,
+        "鯨躍中獎發票檔": lambda: {f"20260910中獎發票-{a}.zip": "2026-12-01T09:00:00Z" for a in chk.AREAS if a != "高雄"}}))}
+    paper = rows["paper"]
+    assert paper["label"] == "發票紙本及中獎發票更新作業" and paper["todo"] == ["桃園"]
+    assert paper["cells"]["台北"] == (chk.OK, "紙本 3 筆＋中獎 1 筆")
+    assert paper["cells"]["桃園"][1].startswith("中獎：")
+    assert rows["prize"]["todo"] == ["高雄"] and rows["prize"]["action"] == "cetustek_download"
+
+    calls = []
+    chk.run_rows([paper], day, lambda *a, **k: {"task_id": "q"}, log=lambda _t: None,
+                 runners={"invoice_update": lambda kind, area, period: calls.append((kind, area, period)) or 1})
+    assert calls == [("paper", "桃園", "202611"), ("prize", "桃園", "20260910")]

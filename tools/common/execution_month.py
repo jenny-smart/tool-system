@@ -23,6 +23,13 @@ def previous_month(month: str) -> str:
     return f"{year - 1}12" if mon == 1 else f"{year}{mon - 1:02d}"
 
 
+def fixed_expense_month(day=None) -> str:
+    """固定費用的記帳月份＝執行月份；每月 1 日執行的是前一月（2026-12-02 Jenny）。"""
+    day = day or datetime.now(TW_TZ).date()
+    month = day.strftime("%Y%m")
+    return previous_month(month) if day.day == 1 else month
+
+
 def data_month(execution_month: str) -> str:
     """執行月份 → 要處理的資料月份（上個月）；格式不對回傳空字串。"""
     month = str(execution_month or "").strip()

@@ -13,6 +13,7 @@
                     - 💸 富邦匯款給台北：另外勾選地區（預設台中；第74列已有匯款日期的不能選），各排一筆本機 Agent
                       匯款；分錄已先新增也能匯（只靠第74列擋重複），匯完補缺的分錄、回填第74列、台中寫請款記錄
   2026-11-10 Jenny：期別預設改成上個月（10 日匯上個月那欄）。
+  2026-12-02 Jenny：改為執行月份（記帳月份）那欄，每月 1 日預設前一月。
 """
 from __future__ import annotations
 
@@ -66,10 +67,13 @@ def _signed_total(items: list[dict]) -> int:
 
 
 def render(create_task: Callable, log: Callable[[str], None], username: str = "") -> None:
-    from tools.common.execution_month import month_input
+    from tools.common.execution_month import fixed_expense_month, is_month
 
-    # 2026-12-02 Jenny：填執行月份（12 月匯就填 202612），匯款期別＝上個月那欄由程式換算
-    _month, period = month_input(f"{PREFIX}_exec_month", what="匯款期別：行銷費用總表")
+    # 2026-12-02 Jenny：固定費用以執行月份（記帳月份）為基礎，匯行銷費用總表同月那欄；每月 1 日預設前一月
+    period = st.text_input("執行月份（記帳月份，YYYYMM；每月 1 日預設前一月）", value=fixed_expense_month(),
+                           key=f"{PREFIX}_exec_month").strip()
+    if is_month(period):
+        st.caption(f"匯行銷費用總表 {period[:4]}.{period[4:]} 那欄，分錄記 {period[:4]}/{period[4:]}")
     st.caption("選擇地區按「盤點」→ 勾選科目 → 「新增分錄」只寫台北／各區富邦更新分錄；"
                "「富邦匯款給台北」另外選地區（預設台中），匯完自動同步明細、補分錄、回填第74列。")
     st.caption("每月 10 日 04:00 排程（排程設定 fixed_expense_remit）會自動盤點高雄以外各區並排入富邦匯款。")
