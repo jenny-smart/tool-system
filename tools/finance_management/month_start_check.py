@@ -134,6 +134,25 @@ def too_early(text, not_before: Optional[date]) -> bool:
     return when is not None and when < not_before
 
 
+# 2026-12-01 Jenny：⑨ 搬運ATM 要等月底 ATM 資料進來——1 日 08:00 富邦明細下載（Mac）＋ATM 工作表同步，
+# 所以 ⑥–⑩ 金流對帳在 1 日 09:00 前跑的不算完成（排程 revenue_reconcile 也從 09:00 開始），而且該區富邦明細要已到月底。
+ATM_READY = (9, 0)
+
+
+def run_datetime(text) -> Optional[datetime]:
+    """「2026/12/01 07:31:22」「2026-12-01 07:31」→ 台北時間；沒有時間的回傳 None。"""
+    match = re.match(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})[ T](\d{1,2}):(\d{2})", str(text or "").strip())
+    if not match:
+        return None
+    y, mo, d, h, mi = (int(x) for x in match.groups())
+    return datetime(y, mo, d, h, mi, tzinfo=TW_TZ)
+
+
+def atm_too_early(text, day: date) -> bool:
+    when = run_datetime(text)
+    return when is not None and when < datetime(day.year, day.month, day.day, *ATM_READY, tzinfo=TW_TZ)
+
+
 def _early_text(not_before: date) -> str:
     return f"{not_before:%m/%d} 前執行的不算（資料不完整），要重跑"
 
@@ -405,8 +424,11 @@ def collect_rows(day: date, log: Callable[[str], None] = print, readers: Optiona
                 item = selected.get(a, {})
                 if a not in required:
                     cells[a] = (NA, "此任務不執行")
-                elif item.get("done") and too_early(item.get("note", ""), day):
-                    cells[a] = (FAIL, f"{item['note'][:16]}；{_early_text(day)}")
+                elif item.get("done") and too_early(item.get("atm_time") or item.get("note", ""), day):
+                    cells[a] = (FAIL, f"{item['note'][:24]}；{_early_text(day)}")
+                elif item.get("done") and group == "cash_flow" and atm_too_early(item.get("atm_time"), day):
+                    cells[a] = (FAIL, f"⑨ ATM {item['atm_time']} 搬的，{ATM_READY[0]:02d}:00 前月底 ATM 可能還沒進來"
+                                      "（08:00 富邦明細下載＋ATM 工作表同步），要重跑")
                 elif item.get("done"):
                     cells[a] = (OK, item["note"])
                 else:

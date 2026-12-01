@@ -388,6 +388,10 @@ def run_month_start_check(today: date) -> int:
     return 0
 
 
+def _now() -> datetime:
+    return datetime.now(TW_TZ)
+
+
 def run_revenue_reconcile(today: date) -> int:
     """1 日 07:30～19:30 每 30 分鐘：⑥–⑩ 金流對帳彙總＋檢核（四區），不搬營收總表、不貼財報。
     要等該區藍新收退款、鯨躍發票（紙本更新）都在 1 日以後完成才跑；已完成的地區不重跑。"""
@@ -400,13 +404,23 @@ def run_revenue_reconcile(today: date) -> int:
     if not todo:
         log(f"{period} ⑥–⑩ 金流對帳都已完成，不重跑")
         return 0
+    def status(key: str, area: str) -> str:
+        return rows.get(key, {}).get("cells", {}).get(area, ("",))[0]
+
     def ready(area: str) -> bool:
-        return all(rows.get(key, {}).get("cells", {}).get(area, ("",))[0] == chk.OK
-                   for key in ("newebpay_files", "paper"))
+        # ⑦⑧ 要藍新收退款、鯨躍紙本；⑨ 要月底 ATM：富邦明細到月底（沒有這個帳戶的不用等），
+        # 而且 1 日 09:00 以後（08:00 富邦明細下載、ATM 工作表同步之後）
+        # （富邦明細只有台北／台中由 Mac 下載，其他地區由各區自己更新，不擋）
+        return (all(status(key, area) == chk.OK for key in ("newebpay_files", "paper"))
+                and (area not in chk.AGENT_STATEMENT_AREAS or status("fubon", area) in (chk.OK, chk.NA)))
+    now = _now()
+    if now.date() == today and (now.hour, now.minute) < chk.ATM_READY:
+        log(f"⏳ {chk.ATM_READY[0]:02d}:00 前月底 ATM 還沒齊（08:00 富邦明細下載＋ATM 工作表同步），先不跑")
+        return 0
     areas = [a for a in todo if ready(a)]
     waiting = [a for a in todo if a not in areas]
     if waiting:
-        log(f"⏳ {'、'.join(waiting)}：藍新收退款或鯨躍發票還沒完成，等下一次檢查再跑")
+        log(f"⏳ {'、'.join(waiting)}：藍新收退款、鯨躍發票或富邦明細（月底 ATM）還沒完成，等下一次檢查再跑")
     if not areas:
         return 0
     failures = batch.run(period, areas, batch.expand_groups(["cash_flow"]), log=log)
