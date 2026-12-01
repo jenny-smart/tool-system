@@ -124,21 +124,29 @@ def review_item(month: str) -> dict:
                 ("預估公式還沒調整：" + "、".join(pending)) if pending else "預估公式已調整到期別")
 
 
-def fixed_expense_mail_item(month: str) -> dict:
-    from tools.common.config_loader import get_sheets_service
+def _mail_missing(month: str, labels) -> list[str]:
     from tools.finance_management import taipei_fixed_expense as tfe
 
     period = previous_month(month)
-    plabel, mlabel = f"{period[:4]}.{period[4:]}", f"{month[:4]}.{month[4:]}"
-    wanted = [f"{plabel}-Amazon Web Services", f"{plabel}-震旦行", f"{plabel}-眾點", f"{mlabel}-台灣連線"]
     try:
-        spreadsheet_id, title = tfe.resolve_report_location(tfe.PAYMENT_REQUEST_TYPE, tfe.AREA)
-        existing = tfe._existing_memos(get_sheets_service(), spreadsheet_id, title)
-        missing = [m for m in wanted if not tfe._already_submitted(existing, m)]
+        status = tfe.mail_status(period, labels)
     except Exception as exc:
-        missing = [f"讀取請款記錄失敗：{str(exc)[:60]}"]
-    return item("fixed_expense_mail", "台北固定費用查信（AWS／震旦／眾點／台灣連線）", month_day(month, 10),
+        return [f"讀取請款記錄失敗：{str(exc)[:60]}"]
+    return [f"{period[:4]}.{period[4:]}-{label}" for label, done in status.items() if not done]
+
+
+def fixed_expense_mail_item(month: str) -> dict:
+    """台北固定費用（眾點／震旦行／Amazon）：記期別月份（上個月），10 日前完成。"""
+    missing = _mail_missing(month, ("眾點", "震旦行", "Amazon Web Services"))
+    return item("fixed_expense_mail", "台北固定費用（眾點／震旦行／Amazon）", month_day(month, 10),
                 not missing, ("還沒新增：" + "、".join(missing)) if missing else "都已新增到請款記錄")
+
+
+def tradevan_item(month: str) -> dict:
+    """台灣連線（2026-12-02 Jenny：原本 1 日 06:00 固定費用排程查信，改放月度盤點）：記期別月份，1 日起要做。"""
+    missing = _mail_missing(month, ("台灣連線",))
+    return item("tradevan", "台北固定費用（台灣連線）", month_day(month, 1),
+                not missing, ("還沒新增：" + "、".join(missing)) if missing else "已新增到請款記錄")
 
 
 def fixed_expense_remit_item(month: str) -> dict:
@@ -146,7 +154,7 @@ def fixed_expense_remit_item(month: str) -> dict:
 
     label = "各區固定費用匯款（台中／桃園／新竹／高雄／學院）"
     try:
-        status = remit_status(previous_month(month))  # 2026-11-10 Jenny：10 日匯上個月那欄
+        status = remit_status(previous_month(month))  # 記帳月份的上個月＝費用月份那欄
     except Exception as exc:
         return item("fixed_expense_remit", label, month_day(month, 10), False,
                     f"讀取失敗：{str(exc)[:80]}", runnable=False)
@@ -245,6 +253,7 @@ def mof_item(month: str, skip_month: Optional[bool] = None) -> dict:
 CHECKS: list[tuple[str, Callable[[str], dict]]] = [
     ("deposit_report", deposit_item),
     ("review_monthly", review_item),
+    ("tradevan", tradevan_item),
     ("fixed_expense_mail", fixed_expense_mail_item),
     ("fixed_expense_remit", fixed_expense_remit_item),
     ("taichung_billing", taichung_billing_item),
@@ -303,10 +312,11 @@ def _run_one(month: str, entry: dict, create_task, log, created_by: str) -> str:
 
         failures = run_all(previous_month(month), log=log)
         return f"❌ {label}：{'；'.join(failures)}" if failures else f"✅ {label}"
-    if key == "fixed_expense_mail":
-        from tools.finance_management.taipei_fixed_expense import MAIL_ITEMS, submit_taipei_fixed_expenses
+    if key in ("fixed_expense_mail", "tradevan"):
+        from tools.finance_management.taipei_fixed_expense import submit_taipei_fixed_expenses
 
-        result = submit_taipei_fixed_expenses(previous_month(month), run_type="月度盤點", only=set(MAIL_ITEMS))
+        only = {"台灣連線"} if key == "tradevan" else {"眾點", "震旦行", "Amazon Web Services"}
+        result = submit_taipei_fixed_expenses(previous_month(month), run_type="月度盤點", only=only)
         return (f"⚠️ {label}：{'；'.join(result['errors'])}" if result["errors"] else f"✅ {label}")
     if key == "fixed_expense_remit":
         plans = entry.get("plans") or []
@@ -315,11 +325,11 @@ def _run_one(month: str, entry: dict, create_task, log, created_by: str) -> str:
             if plan.get("self_remit"):
                 from tools.finance_management.fixed_expense_transfer import transfer_fixed_expenses
 
-                res = transfer_fixed_expenses(month, plan["area"])
+                res = transfer_fixed_expenses(previous_month(month), plan["area"])
                 notes.append(f"{plan['area']} 台北分錄新增 {res['statement_rows']} 列")
                 continue
             create_task("fubon.fixed_expense_transfer",
-                        {"area": plan["area"], "month": month, "cdp_url": "http://127.0.0.1:9222"},
+                        {"area": plan["area"], "month": previous_month(month), "cdp_url": "http://127.0.0.1:9222"},
                         created_by=created_by)
         queued = sum(1 for p in plans if not p.get("self_remit"))
         return f"⏳ {label}：已排入本機 Agent {queued} 區，請用手機核准" + (f"；{'；'.join(notes)}" if notes else "")

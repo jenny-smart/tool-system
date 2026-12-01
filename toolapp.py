@@ -25,6 +25,7 @@ import streamlit as st
 import yaml
 
 from tools.common.area_defaults import default_areas
+from tools.common.execution_month import data_month
 from tools.common.config_loader import get_sheets_service as _get_sheets_service_raw
 from tools.staff_payroll import AREAS as STAFF_PAYROLL_AREAS
 from tools.local_agent_queue import create_task as _create_local_agent_task_raw
@@ -3079,10 +3080,12 @@ def run_lemon_prepaid_amount(*, month="", start_date=None, end_date=None, area="
 def run_taipei_fixed_expense_billing(*, month="", start_date=None, end_date=None, area="全區", selected_rows=None):
     from tools.finance_management.taipei_fixed_expense import submit_taipei_fixed_expenses
 
-    period = (month or "").strip()
-    if not re.fullmatch(r"\d{6}", period):
-        raise ValueError("請輸入 6 位數期別（YYYYMM），例如 202608")
-    result = submit_taipei_fixed_expenses(period)
+    # 2026-12-02 Jenny：欄位是記帳月份；辦公室租金／管理費記當月，其他（查信項目）都是前一個月的費用，
+    # submit_taipei_fixed_expenses 的 period＝費用期別（前一個月）
+    booking = (month or "").strip()
+    if not data_month(booking):
+        raise ValueError("請輸入 6 位數記帳月份（YYYYMM），例如 202612")
+    result = submit_taipei_fixed_expenses(data_month(booking))
     detail = "、".join(
         f"{item['label']}={item['amount'] if item['amount'] is not None else ('略過' if item['status'].startswith('略過') else '失敗')}"
         for item in result["items"]
@@ -3845,6 +3848,8 @@ INTEGRATED_CYCLES = {
     "【整合執行】月初（1日所有排程）": ("每月", "每月1日（全部月初工作盤點）"),
     "【整合執行】月初藍新＋鯨躍 → 現金缺口": ("每月", "每月1日 07:00"),
     "【整合執行】月初藍新發票補查＋現金缺口重算": ("每月", "每月1日 09:00"),
+    "【整合執行】台北固定費用（眾點／震旦行／Amazon）": ("每月", "每月5、8、10日 09:00"),
+    "【整合執行】各區固定費用": ("每月", "每月5、10日 09:30（各區匯款 10日 04:00）"),
     "【整合執行】儲值金完整流程（複製＋轉檔＋搬運＋套用公式）": ("每月", "每月1日 00:40"),
     "【整合執行】財報營收｜⑥–⑩ 金流對帳": ("每月", "每月1日 09:00 起，藍新收退款＋鯨躍發票＋富邦明細完成後（09:00～19:30 每30分鐘檢查）"),
     "【整合執行】財報營收｜⑪–⑬ 搬入營收總表＋財報": ("每月", "每月・手動（無排程）"),
@@ -3875,6 +3880,8 @@ FINANCE_TASKS = [
     {"name": "【整合執行】月初（1日所有排程）", "handler": None, "enabled": True},
     {"name": "【整合執行】月初藍新＋鯨躍 → 現金缺口", "handler": None, "enabled": True},
     {"name": "【整合執行】月初藍新發票補查＋現金缺口重算", "handler": None, "enabled": True},
+    {"name": "【整合執行】台北固定費用（眾點／震旦行／Amazon）", "handler": None, "enabled": True},
+    {"name": "【整合執行】各區固定費用", "handler": None, "enabled": True},
     {"name": "【整合執行】儲值金完整流程（複製＋轉檔＋搬運＋套用公式）", "handler": run_vip_full_pipeline, "enabled": True},
     {"name": "【整合執行】財報營收｜⑥–⑩ 金流對帳", "handler": None, "enabled": True},
     {"name": "【整合執行】財報營收｜⑪–⑬ 搬入營收總表＋財報", "handler": None, "enabled": True},
@@ -4333,7 +4340,8 @@ if can_access_system("finance_management"):
         st.session_state.setdefault("_scan_popup_dismissed", set()).add(_scan_entry["key"])
         scan_result_dialog(_scan_entry)
 
-sys_col, func_col = st.columns([1, 1])
+# 2026-12-02 Jenny：整個 Tools App 由上而下：執行系統 → 執行功能 → 執行地區 → 期別或其他欄位
+sys_col, func_col = st.container(), st.container()
 
 with sys_col:
     st.markdown('<div class="field-label">🗂️ 執行系統</div>', unsafe_allow_html=True)
@@ -4441,6 +4449,28 @@ if system_type == "finance_management" and selected_function == "【整合執行
     LOG_PLACEHOLDER = st.empty()
     render_log()
     render_agent_task_progress(("month_start.", "newebpay.", "cetustek."))
+    st.stop()
+
+# 2026-12-02 Jenny：月初只留辦公室租金／管理費；台北固定費用、各區固定費用各自一個整合執行（期別＝上個月）
+MONTH_MID_PAGES = {
+    "【整合執行】台北固定費用（眾點／震旦行／Amazon）": (("fixed_mail",), "台北固定費用：眾點／震旦行／Amazon 查信，加入請款記錄／台北期別月份（例 12 月記 2026.11）。"
+                            "排程每月 5、8、10 日查信；台灣連線在【整合執行】月度盤點。"),
+    "【整合執行】各區固定費用": (("fixed_remit",), "各區固定費用（期別＝上個月）：台中／桃園／新竹讀行銷費用總表期別那欄，10 日匯款並加入台北財報分錄；"
+                             "高雄及學院在期別單月加入台北財報分錄（當月＋次月），學院顯示在台北欄。"
+                             "排程：5、10 日 09:30 寫高雄及學院分錄；10 日 04:00 排入各區富邦匯款；10 日還沒完成會提醒。"),
+}
+if system_type == "finance_management" and selected_function in MONTH_MID_PAGES:
+    st.markdown("</div>", unsafe_allow_html=True)
+    fresh_module("tools.finance_management.fixed_expense_transfer")
+    fresh_module("tools.finance_management.taipei_fixed_expense")
+    _mid_check = fresh_module("tools.finance_management.month_start_check")
+    render_month_mid_check = fresh_module("tools.finance_management.month_start_check_ui").render
+    _mid_keys, _mid_intro = MONTH_MID_PAGES[selected_function]
+    render_month_mid_check(create_local_agent_task, add_log, st.session_state.get("username", ""), keys=_mid_keys,
+                           prefix="month_mid_" + _mid_keys[0], collect=_mid_check.collect_mid_rows, intro=_mid_intro)
+    LOG_PLACEHOLDER = st.empty()
+    render_log()
+    render_agent_task_progress(("fubon.",))
     st.stop()
 
 MONTH_START_SUBSETS = {
@@ -4615,7 +4645,7 @@ deep_clean_lunar_new_year_end = None
 deep_clean_settings_spreadsheet_id = MASTER_CONFIG_SPREADSHEET_ID
 deep_clean_season_year = datetime.now(TW_TZ).year
 
-date_col, area_col = st.columns([1, 1])  # 2026-12-02 Jenny：地區欄位加大
+area_col, date_col = st.container(), st.container()  # 地區在前、期別等欄位在後（先建的容器先顯示）
 
 with date_col:
     if system_type == "monthly_scheduler" and selected_function in monthly_order_functions:
@@ -4943,22 +4973,24 @@ with date_col:
                 "下方 5 列（每次執行覆蓋最新金額）。"
             )
         elif selected_function == "【財報】台北固定費用請款":
-            st.markdown('<div class="field-label">📆 期別</div>', unsafe_allow_html=True)
+            st.markdown('<div class="field-label">📆 記帳月份</div>', unsafe_allow_html=True)
             period = st.text_input(
-                "期別",
+                "記帳月份",
                 value=today_date.strftime("%Y%m"),
-                placeholder="例如：202608",
+                placeholder="例如：202612",
                 label_visibility="collapsed",
-                key="finance_taipei_fixed_expense_period",
+                key="finance_taipei_fixed_expense_booking_month",
             )
+            _expense_month = data_month(period)
             st.caption(
-                "格式：YYYYMM；新增 AWS／震旦行／眾點（查信）＋辦公室租金／管理費（固定金額）"
-                "共 5 筆請款記錄到「請款記錄／台北」"
+                "格式：YYYYMM（記帳月份）；辦公室租金／管理費記當月，AWS／震旦行／眾點（查信）是前一個月的費用"
+                + (f"：租金記 {period[:4]}.{period[4:]}，查信項目記 {_expense_month[:4]}.{_expense_month[4:]}"
+                   if _expense_month else "")
             )
         elif selected_function == "【財報】台中固定費用請款":
-            st.markdown('<div class="field-label">📆 期別</div>', unsafe_allow_html=True)
+            st.markdown('<div class="field-label">📆 記帳月份</div>', unsafe_allow_html=True)
             period = st.text_input(
-                "期別",
+                "記帳月份",
                 value=today_date.strftime("%Y%m"),
                 placeholder="例如：202611",
                 label_visibility="collapsed",
@@ -4975,7 +5007,7 @@ with date_col:
                 key="finance_taichung_fixed_expense_electricity",
             )
             st.caption(
-                "格式：YYYYMM，只能選單月；新增當月＋隔月館前路租金管理費（各 18,000）"
+                "格式：YYYYMM（記帳月份），只能選單月；新增當月＋隔月館前路租金管理費（各 18,000）"
                 "＋前 2 個月電費（必填，輸入的金額除以 2 拆成兩筆）到「請款記錄／台中」"
             )
         elif selected_function == "【財報】各區固定費用匯款":
@@ -5060,14 +5092,18 @@ with date_col:
                 "各自的按鈕還在，這個是新增的捷徑）"
             )
         elif selected_function == "【整合執行】年度review（預估公式調整＋隱藏欄位）":
-            st.markdown('<div class="field-label">📆 期別</div>', unsafe_allow_html=True)
-            period = st.text_input(
-                "期別",
-                value=(today_date.replace(day=1) - timedelta(days=1)).strftime("%Y%m"),
-                placeholder="例如：202610",
+            # 2026-12-02 Jenny：填執行月份，期別＝上個月由程式換算
+            st.markdown('<div class="field-label">📆 執行月份</div>', unsafe_allow_html=True)
+            _review_month = st.text_input(
+                "執行月份",
+                value=today_date.strftime("%Y%m"),
+                placeholder="例如：202612",
                 label_visibility="collapsed",
-                key="finance_review_period",
+                key="finance_review_exec_month",
             )
+            period = data_month(_review_month) or _review_month
+            if data_month(_review_month):
+                st.caption(f"期別：{period}（執行月份的上個月）")
             st.caption(
                 "格式：YYYYMM；直接寫入（不預覽）：各地區分頁 AA 欄、年度review 分頁 AB 欄的年度預估公式改到"
                 "「期別預估」那一欄（例如 =SUMIF(B$1:S2,\"*預估*\",B2:S2)），每格改動記在主控表「年度review公式調整記錄」；"
@@ -5075,15 +5111,18 @@ with date_col:
                 "執行區域選「全區」五區＋年度review 都會處理。每月 1 日排程會自動做上個月（時間見主控表「排程設定」）。"
             )
         elif selected_function == "【財報】營收總表→財報｜貼入當月預估（股東損益表_財務／現金）":
-            st.markdown('<div class="field-label">📆 期別</div>', unsafe_allow_html=True)
-            last_month = today_date.replace(day=1) - timedelta(days=1)
-            period = st.text_input(
-                "期別",
-                value=last_month.strftime("%Y%m"),
-                placeholder="例如：202610",
+            # 2026-12-02 Jenny：填執行月份，期別＝上個月由程式換算
+            st.markdown('<div class="field-label">📆 執行月份</div>', unsafe_allow_html=True)
+            _statement_month = st.text_input(
+                "執行月份",
+                value=today_date.strftime("%Y%m"),
+                placeholder="例如：202612",
                 label_visibility="collapsed",
-                key="finance_revenue_statement_period",
+                key="finance_revenue_statement_exec_month",
             )
+            period = data_month(_statement_month) or _statement_month
+            if data_month(_statement_month):
+                st.caption(f"期別：{period}（執行月份的上個月）")
             st.caption(
                 "把各區「{YYYY}{地區}營業額總表」的「{YYYY}財報總表」該月數字，貼進該區財報當月「預估」欄："
                 "服務基礎 2～3、6、8～11 列 → 股東損益表_財務 4～5、8、9～12 列；"

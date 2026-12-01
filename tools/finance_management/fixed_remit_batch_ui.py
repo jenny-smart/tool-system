@@ -10,15 +10,12 @@
 """
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Callable
-from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
 
 from tools.finance_management.batch_ui_common import checked, reset_select_all, select_all_controls
-from tools.finance_management.monthly_checklist import previous_month
 
 PREFIX = "fixed_remit_batch"
 RUN = "執行"
@@ -40,12 +37,18 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
     st.caption("每月 10 日：台中／桃園／新竹依行銷費用總表、高雄 40000 固定匯給台北；學院 47911 自己轉帳，確認收到後勾選寫入台北分錄。"
                "單月另外新增台中固定費用請款（租金、電費）。匯款排入本機 Agent，每區由你在富邦核對後按確認。"
                "排程（排程設定 fixed_expense_remit）每月 10 日 04:00 會自動盤點高雄以外各區並排入。")
-    period = st.text_input("月份（YYYYMM，預設本月）", value=datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y%m"),
-                           key=f"{PREFIX}_period").strip()
-    remit_period = previous_month(period) if len(period) == 6 and period.isdigit() else period
-    st.caption(f"匯款期別：{remit_period}（上個月那欄）；台中固定費用請款：{period}")
+    from tools.common.execution_month import current_month, data_month, is_month
+
+    # 2026-12-02 Jenny：欄位填的月份就是行銷費用總表那欄（預設上個月）；台中固定費用請款看執行的月份（期別次月）
+    remit_period = st.text_input("期別（YYYYMM，行銷費用總表那欄；預設上個月）", value=data_month(current_month()),
+                                 key=f"{PREFIX}_remit_period").strip()
+    period = current_month()
+    if is_month(remit_period):
+        year, mon = int(remit_period[:4]), int(remit_period[4:])
+        period = f"{year + 1}01" if mon == 12 else f"{year}{mon + 1:02d}"
+    st.caption(f"匯款：行銷費用總表 {remit_period[:4]}.{remit_period[4:]} 那欄；台中固定費用請款：{period}")
     if st.button("🔍 盤點", key=f"{PREFIX}_scan", type="primary"):
-        if len(period) != 6 or not period.isdigit():
+        if not is_month(remit_period):
             st.error("期別請輸入 YYYYMM，例如 202611")
             return
         with st.spinner("讀取行銷費用總表、台北財報、台中請款記錄…"):

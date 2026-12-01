@@ -198,14 +198,39 @@ def _already_submitted(existing: set[str], memo: str) -> bool:
 
 
 LEGACY_TRADEVAN_LAST_PERIOD = "202610"
+# 2026-12-02 Jenny：台灣連線跟震旦行／Amazon 一樣記期別月份（例 12/1 期別 202611 記 2026.11-台灣連線）。
+# 202611 是改回來的第一期：11/1 舊規則（記隔月）已寫過一筆「2026.11-台灣連線」（那是 10 月期別的），
+# 所以這期只認 12 月以後新增的「2026.11-台灣連線」或舊規則的「2026.12-台灣連線」為已新增。
+TRADEVAN_SWITCH_PERIOD = "202611"
+
+
+def _tradevan_submitted(service, spreadsheet_id: str, sheet_title: str, existing: set[str], period: str,
+                        period_label: str, next_label: str) -> bool:
+    label = "台灣連線"
+    if period < TRADEVAN_SWITCH_PERIOD:  # 舊規則：記隔月（202610 以前另認期別月份）
+        return _already_submitted(existing, f"{next_label}-{label}") or (
+            period <= LEGACY_TRADEVAN_LAST_PERIOD and _already_submitted(existing, f"{period_label}-{label}"))
+    if period > TRADEVAN_SWITCH_PERIOD:
+        return _already_submitted(existing, f"{period_label}-{label}")
+    if _already_submitted(existing, f"{next_label}-{label}"):  # 12/1 舊規則已記成 2026.12
+        return True
+    result = service.spreadsheets().values().get(spreadsheetId=spreadsheet_id, range=f"'{sheet_title}'!C:E").execute()
+    switch_start = f"{_next_period(period)[:4]}/{_next_period(period)[4:]}"
+    for row in result.get("values", []):
+        when = str(row[0]).strip().replace("-", "/") if row else ""
+        memo = str(row[2]).strip() if len(row) > 2 else ""
+        if _already_submitted({memo}, f"{period_label}-{label}") and when[:7] >= switch_start:
+            return True
+    return False
 MAIL_ITEMS = ("Amazon Web Services", "震旦行", "眾點", "台灣連線")
 RENT_LABELS = tuple(label for label, *_rest in OFFICE_RENT_ITEMS)
 
 
 def submit_taipei_fixed_expenses(period: str, run_type: str = "手動", only: set[str] | None = None) -> dict[str, Any]:
     """period＝費用期別（上個月）；查 period 隔月收到的信。
-    辦公室租金、辦公室管理費、台灣連線是付當月費用（2026-11 Jenny）：費用說明記隔月（＝執行的月份），
-    例如期別 202610（11/1 執行）記成 2026.11-辦公室租金／2026.11-台灣連線；行銷費用（眾點）、Amazon、震旦行記 2026.10。
+    辦公室租金、辦公室管理費是預付當月（2026-11 Jenny）：費用說明記隔月（＝執行的月份），
+    例如期別 202611（12/1 執行）記成 2026.12-辦公室租金；
+    台灣連線、震旦行、Amazon、行銷費用（眾點）記期別月份 2026.11（2026-12-02 Jenny：台灣連線改記期別月份）。
     only：只處理這些項目（MAIL_ITEMS／RENT_LABELS 的名稱），None＝全部。"""
     period = (period or "").strip()
     if not re.fullmatch(r"\d{6}", period):
@@ -235,9 +260,10 @@ def submit_taipei_fixed_expenses(period: str, run_type: str = "手動", only: se
         ("Amazon Web Services", f"{mail_label}-Amazon Web Services"),
         ("震旦行", f"{period_label}-震旦行"),
         ("眾點", f"{period_label}-眾點"),
-        ("台灣連線", f"{next_label}-台灣連線"),
     ) if wanted(name)]
-    needs_mail = any(not _already_submitted(existing, memo) for memo in expected_mail_memos)
+    needs_mail = any(not _already_submitted(existing, memo) for memo in expected_mail_memos) or (
+        wanted("台灣連線") and not _tradevan_submitted(service, spreadsheet_id, sheet_title, existing, period,
+                                                     period_label, next_label))
     if needs_mail:
         try:
             imap, mailbox_user = _imap_connect()
@@ -277,15 +303,14 @@ def submit_taipei_fixed_expenses(period: str, run_type: str = "手動", only: se
                 label = "台灣連線"
                 if not wanted(label):
                     pass
-                elif _already_submitted(existing, f"{next_label}-{label}") or (
-                        # 舊規則（2026-11 前）把同一封信記成期別月份：202610 以前已記過的不要重複新增
-                        period <= LEGACY_TRADEVAN_LAST_PERIOD and _already_submitted(existing, f"{period_label}-{label}")):
+                elif _tradevan_submitted(service, spreadsheet_id, sheet_title, existing, period, period_label, next_label):
                     items.append({"label": label, "amount": None, "matched": None, "status": "略過（本期已新增過）"})
                 else:
                     try:
                         messages = _matching_messages(imap, TRADEVAN_SUBJECT, invoice_since, invoice_before)
                         amount, detail = sum_tradevan_invoices(messages)
-                        rows.append(["待付款", "", now, "行銷費用", f"{next_label}-{label}" + (f"，{detail}" if detail else ""),
+                        tradevan_label = next_label if period < TRADEVAN_SWITCH_PERIOD else period_label
+                        rows.append(["待付款", "", now, "行銷費用", f"{tradevan_label}-{label}" + (f"，{detail}" if detail else ""),
                                      amount, "", "Jenny", ""])
                         items.append({"label": label, "amount": amount, "matched": None, "status": "成功"})
                         items[-1]["matched"] = len(messages)
@@ -326,6 +351,27 @@ def submit_taipei_fixed_expenses(period: str, run_type: str = "手動", only: se
     item_lines = "\n".join(f"{i['label']}：{i['status']}" + (f"（{i['amount']}）" if i['amount'] is not None else "") for i in items)
     log_execution(TOOL_NAME, AREA, status, f"{run_type}｜信箱={mailbox_user}｜執行期別={period_label}｜發票內容期別={mail_label}｜新增 {len(rows)} 筆\n{item_lines}")
     return {"period": period, "period_label": period_label, "mail_period_label": mail_label, "sheet_title": sheet_title, "rows_added": len(rows), "items": items, "errors": errors, "mailbox": mailbox_user}
+
+
+MONTH_START_MAIL_ITEMS = ("眾點", "震旦行", "Amazon Web Services")  # 台灣連線在月度盤點（2026-12-02）
+
+
+def mail_status(period: str, labels=MONTH_START_MAIL_ITEMS) -> dict[str, bool]:
+    """請款記錄／台北是否已有期別月份的查信項目（月初盤點用；台灣連線依 TRADEVAN_SWITCH_PERIOD 規則）。"""
+    period_label = f"{period[:4]}.{period[4:6]}"
+    nxt = _next_period(period)
+    next_label = f"{nxt[:4]}.{nxt[4:6]}"
+    spreadsheet_id, sheet_title = resolve_report_location(PAYMENT_REQUEST_TYPE, AREA)
+    service = get_sheets_service()
+    existing = _existing_memos(service, spreadsheet_id, sheet_title)
+    result = {}
+    for label in labels:
+        if label == "台灣連線":
+            result[label] = _tradevan_submitted(service, spreadsheet_id, sheet_title, existing, period,
+                                                period_label, next_label)
+        else:
+            result[label] = _already_submitted(existing, f"{period_label}-{label}")
+    return result
 
 
 def main() -> None:

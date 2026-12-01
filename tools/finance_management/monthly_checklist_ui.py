@@ -1,9 +1,7 @@
-"""【整合執行】月度盤點：選資料月份（預設上個月）→ 盤點那批資料所有該做的事 → 沒完成的預設打勾（可全選）→ 執行。"""
+"""【整合執行】月度盤點：填執行月份（預設本月，資料＝上個月）→ 盤點那批資料所有該做的事 → 沒完成的預設打勾（可全選）→ 執行。"""
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Callable
-from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
@@ -16,18 +14,19 @@ RUN_COLUMN = "執行"
 
 
 def render(create_task: Callable, log: Callable[[str], None], username: str = "") -> None:
-    st.caption("資料月份（預設上個月）的所有該做的事，多半在下個月做：月初工作、工具包押金、年度review、台北查信、"
+    st.caption("執行月份要做的事（處理上個月的資料），多半在下個月做：月初工作、工具包押金、年度review、台北查信、"
                "各區固定費用匯款、現金缺口各項數字、會計事務所費用（單月）、鯨躍字軌（下一期）。"
                "✅ 完成　❌ 未完成（已過應完成日）　⏳ 未到期　🕒 已排入本機 Agent／執行中　✋ 要到功能頁處理　— 本月不用。"
                "結果會寫進主控表「月度盤點」分頁（保留每月紀錄）；在分頁自己加的列（項目代號空白）是手動項目。")
-    this_month = datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y%m")
-    data = st.text_input("資料月份（YYYYMM，預設上個月）", value=mc.previous_month(this_month),
-                         key=f"{PREFIX}_month").strip()
-    valid = len(data) == 6 and data.isdigit() and 1 <= int(data[4:]) <= 12
-    month = mc.next_month(data) if valid else ""  # 做事的月份
+    from tools.common.execution_month import month_input
+
+    # 2026-12-02 Jenny：填執行月份（做事的月份），資料月份＝上個月由程式換算
+    entered, data = month_input(f"{PREFIX}_exec_month", what="盤點")
+    valid = bool(data)
+    month = entered if valid else ""  # 做事的月份
     if st.button("🔍 盤點", key=f"{PREFIX}_scan", type="primary"):
         if not valid:
-            st.error("資料月份請輸入 YYYYMM，例如 202610")
+            st.error("執行月份請輸入 YYYYMM，例如 202612")
             return
         with st.spinner("盤點中（月初工作、押金、review、請款記錄、行銷費用總表、現金缺口、字軌 Log）…"):
             items = mc.collect(month, log=log)

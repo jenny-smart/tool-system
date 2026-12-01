@@ -22,7 +22,7 @@ def test_schedule_skips_kaohsiung(monkeypatch):
     monkeypatch.setattr(runner, "remind", lambda title, body, prefix: reminders.append(body))
     assert runner.run_fixed_expense_remit(date(2026, 11, 10)) == 0
     assert queued == ["台中"]
-    assert periods == ["202610"] and months == ["202610"]  # 10 日匯上個月那欄
+    assert periods == ["202610"] and months == ["202610"]  # 記帳 11 月 → 費用月份 10 月那欄
     assert "高雄" not in reminders[0]
 
 
@@ -63,3 +63,4 @@ def test_schedule_does_not_bank_entries_only(monkeypatch):
     monkeypatch.setattr(runner, "remind", lambda title, body, prefix: None)
     runner.run_fixed_expense_remit(date(2026, 12, 10))
     assert queued == []
+
