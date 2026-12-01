@@ -240,7 +240,7 @@ def run_fixed_expense_remit(today: date) -> int:
         from tools.local_agent_queue import create_task
 
         for s in ready:
-            if s.get("self_remit"):  # 學院自己轉帳；入帳時間不固定，只提醒
+            if s.get("self_remit") or s.get("entries_only"):  # 學院自己轉帳／已匯只缺分錄：不匯款，只提醒
                 continue
             task = create_task("fubon.fixed_expense_transfer",
                                {"area": s["area"], "month": period, "cdp_url": "http://127.0.0.1:9222"},

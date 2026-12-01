@@ -66,7 +66,8 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
         "地區": r["area"], "金額": f"{r['total']:,}" if r["total"] else "",
         "來源": ("學院自己轉帳（只寫台北分錄）" if r.get("self_remit") else
                  "固定金額（內勤薪資）" if r["fixed"] else "行銷費用總表"),
-        "狀態": "✅ " + r["detail"] if r["done"] else ("❌ 待寫分錄" if r.get("self_remit") else "❌ 待匯款"),
+        "狀態": "✅ " + r["detail"] if r["done"] else
+                ("⚠️ " + r["detail"] if r.get("entries_only") else "❌ 待寫分錄" if r.get("self_remit") else "❌ 待匯款"),
         "說明": r["memo"],
     } for r in remit])
     edited = st.data_editor(table, hide_index=True, width="stretch", key=editor_key,
@@ -87,7 +88,11 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
         else:
             st.success("✅ 租金、電費都已新增到請款記錄")
 
-    label = f"▶️ 執行：匯款 {len(selected)} 區" + ("＋台中固定費用請款" if do_taichung else "")
+    entry_rows = [r for r in selected if r.get("self_remit") or r.get("entries_only")]  # 只寫分錄，不匯款
+    bank_rows = [r for r in selected if r not in entry_rows]
+    parts = ([f"匯款 {len(bank_rows)} 區"] if bank_rows or not entry_rows else []) + \
+            ([f"寫分錄 {len(entry_rows)} 區"] if entry_rows else [])
+    label = "▶️ 執行：" + "＋".join(parts) + ("＋台中固定費用請款" if do_taichung else "")
     if st.button(label, key=f"{PREFIX}_run", disabled=not (selected or do_taichung)):
         if do_taichung:
             from tools.finance_management.taichung_fixed_expense import submit_taichung_fixed_expenses
@@ -102,15 +107,15 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
                 st.success(f"台中固定費用請款：新增 {res['rows_added']} 筆")
             except Exception as exc:
                 st.error(f"台中固定費用請款失敗：{exc}")
-        for r in [r for r in selected if r.get("self_remit")]:
+        for r in entry_rows:
             from tools.finance_management.fixed_expense_transfer import transfer_fixed_expenses
 
             try:
                 res = transfer_fixed_expenses(remit_period, r["area"])
-                st.success(f"{r['area']}：台北分錄新增 {res['statement_rows']} 列")
+                st.success(f"{r['area']}：財報分錄新增 {res['statement_rows']} 列")
             except Exception as exc:
-                st.error(f"{r['area']} 台北分錄寫入失敗：{exc}")
-        selected = [r for r in selected if not r.get("self_remit")]
+                st.error(f"{r['area']} 財報分錄寫入失敗：{exc}")
+        selected = bank_rows
         for r in selected:
             task = create_task("fubon.fixed_expense_transfer",
                                {"area": r["area"], "month": remit_period, "cdp_url": "http://127.0.0.1:9222"},
