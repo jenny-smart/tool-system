@@ -46,6 +46,46 @@ def normalize_period(period: str) -> tuple[str, str]:
     return (f"{month}-{match.group(3)}" if match.group(3) else f"{month}-2", month)
 
 
+SALARY_SYSTEM_REPO = "jenny-smart/salary-system"
+
+
+def _download_salary_system() -> Path:
+    """下載 salary-system 原始碼到暫存資料夾（同一個 process 只下載一次；重新部署／重啟後會抓最新版）。"""
+    import io
+    import shutil
+    import tarfile
+    import tempfile
+    import urllib.request
+
+    target = Path(tempfile.gettempdir()) / "salary-system"
+    if (target / "modules" / "payment_reconciliation.py").exists():
+        return target
+    ref = os.getenv("SALARY_SYSTEM_REF", "main").strip() or "main"
+    url = f"https://codeload.github.com/{SALARY_SYSTEM_REPO}/tar.gz/{ref}"
+    headers = {"User-Agent": "tool-system"}
+    token = os.getenv("SALARY_SYSTEM_TOKEN", "").strip()  # repo 改私有時才需要
+    if token:
+        headers["Authorization"] = f"token {token}"
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as resp:
+        data = resp.read()
+    staging = Path(tempfile.mkdtemp(prefix="salary-system-"))
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+        if hasattr(tarfile, "data_filter"):
+            tar.extractall(staging, filter="data")
+        else:  # 舊版 Python（本機 3.9）沒有 filter 參數
+            tar.extractall(staging)
+    extracted = next(p for p in staging.iterdir() if p.is_dir())
+    if not (extracted / "modules" / "payment_reconciliation.py").exists():
+        raise RuntimeError("下載內容缺少 modules/payment_reconciliation.py")
+    try:
+        extracted.rename(target)
+    except OSError:  # 另一個 session 已先下載完成
+        if not (target / "modules" / "payment_reconciliation.py").exists():
+            raise
+    shutil.rmtree(staging, ignore_errors=True)
+    return target
+
+
 def _salary_module():
     """沿用 salary-system 已驗證的金流流程；可用 SALARY_SYSTEM_PATH 指定位置。"""
     try:
@@ -56,9 +96,13 @@ def _salary_module():
             Path(__file__).resolve().parents[3] / "salary-system",  # 本機：tool-system 與 salary-system 並列
             Path(__file__).resolve().parents[2] / "salary-system",  # GitHub Actions：checkout 到專案內
         ]
-        root = next((p for p in candidates if (p / "modules" / "payment_reconciliation.py").exists()), candidates[0])
-        if not (root / "modules" / "payment_reconciliation.py").exists():
-            raise RuntimeError("找不到 salary-system；請設定 SALARY_SYSTEM_PATH")
+        root = next((p for p in candidates if (p / "modules" / "payment_reconciliation.py").exists()), None)
+        if root is None:
+            # Streamlit Cloud 只 checkout tool-system：從 GitHub 下載 salary-system（公開 repo）到暫存資料夾
+            try:
+                root = _download_salary_system()
+            except Exception as exc:
+                raise RuntimeError(f"找不到 salary-system，且自動下載失敗（{exc}）；請設定 SALARY_SYSTEM_PATH") from exc
         sys.path.insert(0, str(root))
         # salary-system 的 drive_helper 使用 3.10 型別語法；Tools App 本機仍可能是 3.9。
         if sys.version_info < (3, 10):
