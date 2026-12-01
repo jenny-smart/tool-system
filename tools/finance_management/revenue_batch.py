@@ -171,7 +171,8 @@ def _scan_steps(period: str, areas: list[str], service=None, audit_values=None,
             else:
                 done, note = False, "尚無完整完成紀錄"
             results.append({"area": area, "step": step, "label": label, "done": done,
-                            "status": "✅ 完成" if done else "❌ 未完成", "note": note})
+                            "status": "✅ 完成" if done else "❌ 未完成", "note": note,
+                            "time": record[0] if record else ""})
     return results
 
 
@@ -189,9 +190,13 @@ def scan(period: str, areas: list[str], service=None, audit_values=None,
             parts = [by_key[(area, step)] for step in steps]
             done = all(row["done"] for row in parts)
             missing = [row["label"] for row in parts if not row["done"]]
+            # ⑨ 搬運ATM 的完成時間：月底 ATM 要 1 日 08:00 富邦明細下載＋ATM 工作表同步後才齊（見 month_start_check）
+            atm_time = by_key[(area, "atm")].get("time", "") if "atm" in steps else ""
             results.append({"area": area, "step": group, "label": label, "done": done,
                             "status": "✅ 完成" if done else "❌ 未完成",
-                            "note": "全部完成" if done else "未完成：" + "、".join(missing)})
+                            "note": ("全部完成" + (f"（⑨ ATM {atm_time}）" if atm_time else "")) if done
+                            else "未完成：" + "、".join(missing),
+                            "atm_time": atm_time})
     return results
 
 

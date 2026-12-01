@@ -66,12 +66,22 @@ def test_revenue_reconcile_waits_for_newebpay_and_cetustek(monkeypatch):
                 "cells": {a: (chk.OK if a in ok else chk.FAIL, "") for a in chk.AREAS}}
     rows = [row("revenue_cash_flow", ["台北", "台中", "桃園"], ok=["新竹"]),
             row("newebpay_files", ["台中"], ok=["台北", "桃園", "新竹", "高雄"]),
-            row("paper", ["桃園"], ok=["台北", "台中", "新竹", "高雄"])]
+            row("paper", ["桃園"], ok=["台北", "台中", "新竹", "高雄"]),
+            row("fubon", [], ok=["台北", "台中", "桃園", "新竹", "高雄"])]
     monkeypatch.setattr(chk, "collect_rows", lambda day, log=None: rows)
+    monkeypatch.setattr(runner, "_now", lambda: runner.datetime(2026, 12, 1, 9, 0, tzinfo=runner.TW_TZ))
     ran = []
     monkeypatch.setattr(revenue_batch, "run", lambda period, areas, steps, log=None: ran.append((period, areas)) or [])
     assert runner.run_revenue_reconcile(date(2026, 12, 1)) == 0
     assert ran == [("202611-2", ["台北"])]  # 台中缺藍新、桃園缺鯨躍；新竹已完成不重跑
+    # 台北富邦明細還沒到月底（月底 ATM 沒進來）→ 等
+    rows[-1] = row("fubon", ["台北"], ok=["台中", "桃園", "新竹", "高雄"])
+    ran.clear()
+    assert runner.run_revenue_reconcile(date(2026, 12, 1)) == 0 and ran == []
+    # 09:00 前（08:10 ATM 對帳前）一律不跑
+    rows[-1] = row("fubon", [], ok=chk.AREAS)
+    monkeypatch.setattr(runner, "_now", lambda: runner.datetime(2026, 12, 1, 7, 30, tzinfo=runner.TW_TZ))
+    assert runner.run_revenue_reconcile(date(2026, 12, 1)) == 0 and ran == []
 
 
 def test_runner_installs_google_retry(monkeypatch):

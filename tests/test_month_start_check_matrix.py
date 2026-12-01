@@ -499,3 +499,16 @@ def test_backfill_prev_month_uses_month_end():
     workflow.settlement_today = date(2026, 12, 1)
     workflow.stamp_settlement_date("202611", Summary())
     assert calls == [("W1", "2026/11/30")]
+
+
+def test_cash_flow_before_atm_ready_is_not_done():
+    """2026-12-01 Jenny：⑨ 搬運ATM 在 1 日 09:00 前跑的，月底 ATM 可能還沒進來，不算完成。"""
+    def scan(atm_time):
+        return lambda: [{"area": a, "step": g, "done": True, "note": "全部完成",
+                         "atm_time": atm_time if g == "cash_flow" else ""}
+                        for a in chk.AREAS for g in ("cash_flow", "revenue")]
+    early = rows_by_key(**{"財報營收盤點": scan(f"{DAY:%Y/%m/%d} 07:31:00")})["revenue_cash_flow"]
+    assert not early["done"] and "09:00 前月底 ATM 可能還沒進來" in early["cells"]["台北"][1]
+    late = rows_by_key(**{"財報營收盤點": scan(f"{DAY:%Y/%m/%d} 09:05:00")})["revenue_cash_flow"]
+    assert late["done"]
+    assert chk.run_datetime("2026-12-01 09:05") and chk.run_datetime("全部完成") is None
