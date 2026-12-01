@@ -3848,6 +3848,7 @@ INTEGRATED_CYCLES = {
     "【整合執行】月初（1日所有排程）": ("每月", "每月1日（全部月初工作盤點）"),
     "【整合執行】月初藍新＋鯨躍 → 現金缺口": ("每月", "每月1日 07:00"),
     "【整合執行】月初藍新發票補查＋現金缺口重算": ("每月", "每月1日 09:00"),
+    "【整合執行】每月5日／10日（台灣連線／震旦行／Amazon、各區及高雄學院固定費用）": ("每月", "每月5、10日 09:30"),
     "【整合執行】儲值金完整流程（複製＋轉檔＋搬運＋套用公式）": ("每月", "每月1日 00:40"),
     "【整合執行】財報營收｜⑥–⑩ 金流對帳": ("每月", "每月1日 09:00 起，藍新收退款＋鯨躍發票＋富邦明細完成後（09:00～19:30 每30分鐘檢查）"),
     "【整合執行】財報營收｜⑪–⑬ 搬入營收總表＋財報": ("每月", "每月・手動（無排程）"),
@@ -3878,6 +3879,7 @@ FINANCE_TASKS = [
     {"name": "【整合執行】月初（1日所有排程）", "handler": None, "enabled": True},
     {"name": "【整合執行】月初藍新＋鯨躍 → 現金缺口", "handler": None, "enabled": True},
     {"name": "【整合執行】月初藍新發票補查＋現金缺口重算", "handler": None, "enabled": True},
+    {"name": "【整合執行】每月5日／10日（台灣連線／震旦行／Amazon、各區及高雄學院固定費用）", "handler": None, "enabled": True},
     {"name": "【整合執行】儲值金完整流程（複製＋轉檔＋搬運＋套用公式）", "handler": run_vip_full_pipeline, "enabled": True},
     {"name": "【整合執行】財報營收｜⑥–⑩ 金流對帳", "handler": None, "enabled": True},
     {"name": "【整合執行】財報營收｜⑪–⑬ 搬入營收總表＋財報", "handler": None, "enabled": True},
@@ -4444,6 +4446,26 @@ if system_type == "finance_management" and selected_function == "【整合執行
     LOG_PLACEHOLDER = st.empty()
     render_log()
     render_agent_task_progress(("month_start.", "newebpay.", "cetustek."))
+    st.stop()
+
+if system_type == "finance_management" and selected_function == "【整合執行】每月5日／10日（台灣連線／震旦行／Amazon、各區及高雄學院固定費用）":
+    # 2026-12-02 Jenny：月初只留辦公室租金／管理費，其餘固定費用放這裡（每月 5 日、10 日排程）
+    st.markdown("</div>", unsafe_allow_html=True)
+    fresh_module("tools.finance_management.fixed_expense_transfer")
+    fresh_module("tools.finance_management.taipei_fixed_expense")
+    _mid_check = fresh_module("tools.finance_management.month_start_check")
+    render_month_mid_check = fresh_module("tools.finance_management.month_start_check_ui").render
+    render_month_mid_check(
+        create_local_agent_task, add_log, st.session_state.get("username", ""), prefix="month_mid_check",
+        collect=_mid_check.collect_mid_rows,
+        intro="每月 5 日、10 日（期別＝上個月，例 12 月處理 202611）："
+              "① 固定費用（台灣連線／震旦行／Amazon）查信加入請款記錄／台北期別月份；"
+              "② 各區固定費用：台中／桃園／新竹讀行銷費用總表期別那欄，10 日匯款並加入台北財報分錄；"
+              "③ 高雄及學院固定費用：期別單月加入台北財報分錄（當月＋次月）。"
+              "排程每月 5、10 日 09:30 自動做 ①③，各區匯款由 10 日 04:00 排程排入；10 日還沒完成會提醒。")
+    LOG_PLACEHOLDER = st.empty()
+    render_log()
+    render_agent_task_progress(("fubon.",))
     st.stop()
 
 MONTH_START_SUBSETS = {

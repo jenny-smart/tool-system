@@ -58,16 +58,19 @@ def rows_by_key(**overrides):
 def test_rows_per_function_and_area_with_done_mark():
     rows = rows_by_key()
     # 2026-12-02 Jenny 指定的順序與名稱
-    assert [r["key"] for r in rows.values()] == list(chk.ROW_ORDER)
+    assert [r["key"] for r in rows.values()] == [k for k in chk.ROW_ORDER if k not in chk.MID_ROW_KEYS]
     assert [r["label"] for r in rows.values()][:6] == [
         "儲值金結算", "儲值金預收", "儲值金彙整（完整流程）", "已退款（每月限執行一次，除非手動執行）",
         "預收（每月限執行一次，除非手動執行）", "鯨躍發票（每月各區鯨躍發票下載）"]
     assert rows["cetustek_download"]["done"]
-    remit = rows["fixed_remit"]  # 只顯示：10 日再匯款
-    assert remit["todo"] == ["桃園"] and not remit["remind"] and not remit["runnable"]
+    assert not set(chk.MID_ROW_KEYS) & set(rows)  # 月初只留辦公室租金／管理費（2026-12-02）
+    mid = {r["key"]: r for r in chk.collect_mid_rows(DAY, log=lambda _t: None, readers=readers())}
+    assert list(mid) == list(chk.MID_ROW_KEYS)
+    remit = mid["fixed_remit"]  # 10 日匯款
+    assert remit["todo"] == ["桃園"] and not remit["remind"] and remit["runnable"]
     assert remit["cells"]["新竹"][0] == chk.NA and remit["cells"]["高雄"][0] == chk.NA
-    assert rows["fixed_amount"]["done"]  # 期別 202610 雙月不記
-    mail = rows["fixed_mail"]
+    assert mid["fixed_amount"]["done"]  # 期別 202610 雙月不記
+    mail = mid["fixed_mail"]
     assert mail["todo"] == ["台北"] and mail["mail_items"] == ["震旦行"] and not mail["remind"]
     assert rows["revenue_cash_flow"]["done"] and rows["revenue_export"]["done"]
     assert rows["refund_report"]["done"] and rows["refund_report"]["cells"]["高雄"][0] == chk.OK  # all 成功
@@ -109,7 +112,7 @@ def test_run_rows_only_unfinished_areas_in_order():
                             log=lambda _t: None, runners=runners)
     # 儲值金彙整排在已退款／預收前面（2026-12-02）
     assert order == ["vip", ("prepaid_report", "台中"), ("prepaid_report", "桃園"), ("prepaid_report", "新竹"),
-                     ("prepaid_report", "高雄"), "fixed", ("mail", "202610", ("震旦行",))]
+                     ("prepaid_report", "高雄"), "fixed"]
     actions = [a for a, _p in queued]
     # 藍新只有部分地區沒做：只重跑那幾區（不是五區全跑），現金缺口排在後面
     assert actions[:3] == ["fubon.download", "yuanta.download", "cetustek.paper_invoice_pdf"]
@@ -576,7 +579,7 @@ def test_paper_row_is_paper_plus_prize_update_and_prize_row_is_download():
 def test_odd_period_kaohsiung_and_academy_entries():
     """期別單月：高雄及學院固定費用（當月＋次月）在月初直接加入台北財報分錄；學院顯示在台北欄。"""
     day = date(2026, 12, 1)  # 期別 202611
-    rows = {r["key"]: r for r in chk.collect_rows(day, log=lambda _t: None, readers=readers())}
+    rows = {r["key"]: r for r in chk.collect_mid_rows(day, log=lambda _t: None, readers=readers())}
     row = rows["fixed_amount"]
     assert row["todo"] == ["台北", "高雄"] and row["runnable"] and "2026/11、2026/12" in row["note"]
     assert row["cells"]["台北"][1].startswith("學院：")
@@ -584,3 +587,19 @@ def test_odd_period_kaohsiung_and_academy_entries():
     messages = chk.run_rows([row], day, lambda *a, **k: {}, log=lambda _t: None,
                             runners={"fixed_amount": lambda p, a: calls.append((p, a)) or {"statement_rows": 2}})
     assert calls == [("202611", "學院"), ("202611", "高雄")] and all(m.startswith("✅") for m in messages)
+
+
+def test_mid_month_schedule_auto_runs_mail_and_kaohsiung_then_reminds_on_10th(monkeypatch):
+    from tools.scheduled_finance import runner
+
+    mid = [chk.make_row("fixed_mail", "台灣連線…", {"台北": (chk.FAIL, "")}, "fixed_mail", required=("台北",), remind=False),
+           chk.make_row("fixed_remit", "各區固定費用", {"桃園": (chk.FAIL, "")}, "fixed_remit", required=("桃園",)),
+           chk.make_row("fixed_amount", "高雄及學院", {"高雄": (chk.OK, "")}, "fixed_amount", required=("高雄",))]
+    monkeypatch.setattr(chk, "collect_mid_rows", lambda day, log=None: mid)
+    ran, reminded = [], []
+    monkeypatch.setattr(chk, "run_rows", lambda rows, day, create_task, **k: ran.append([r["key"] for r in rows]) or [])
+    monkeypatch.setattr(runner, "remind", lambda title, body, prefix: reminded.append(title))
+    runner.run_month_mid_check(date(2026, 12, 5))
+    assert ran == [["fixed_mail"]] and reminded == []  # 各區匯款不在這裡排；5 日不提醒
+    runner.run_month_mid_check(date(2026, 12, 10))
+    assert reminded and "2 項" in reminded[0]

@@ -65,9 +65,11 @@ ROW_ORDER = (
     "stored_value_settlement", "stored_value_prepaid", "vip_full_pipeline", "refund_report", "prepaid_report",
     "cetustek_download", "prize", "paper", "pdf",
     "newebpay_files", "newebpay_invoice", "newebpay_balance",
-    "revenue_cash_flow", "revenue_export", "fubon", "yuanta", "cash_gap",
-    "fixed", "fixed_mail", "fixed_remit", "fixed_amount",
+    "revenue_cash_flow", "revenue_export", "fubon", "yuanta", "cash_gap", "fixed",
+    # 每月 5 日／10 日（collect_mid_rows）
+    "fixed_mail", "fixed_remit", "fixed_amount",
 )
+MID_ROW_KEYS = ("fixed_mail", "fixed_remit", "fixed_amount")
 DISPLAY_LABELS = {
     "refund_report": "已退款（每月限執行一次，除非手動執行）",
     "prepaid_report": "預收（每月限執行一次，除非手動執行）",
@@ -136,7 +138,7 @@ def fixed_remit_row(period: str, status, err: str = "") -> dict:
     """各區固定費用（台中／桃園／新竹）：讀行銷費用總表期別那欄；10 日排程匯款並寫台北財報分錄，
     月初只顯示、不執行、不提醒（2026-12-02 Jenny）。"""
     label = "各區固定費用"
-    note = f"讀行銷費用總表 {period[:4]}.{period[4:]} 那欄；10 日再匯款並加入台北財報分錄"
+    note = f"讀行銷費用總表 {period[:4]}.{period[4:]} 那欄；10 日匯款並加入台北財報分錄"
     if status is None:
         return make_row("fixed_remit", label, _error_cells(err), "", required=REMIT_AREAS, remind=False, note=note)
     by_area = {s["area"]: s for s in status}
@@ -149,7 +151,8 @@ def fixed_remit_row(period: str, status, err: str = "") -> dict:
             cells[area] = (NA, item["detail"])
         else:
             cells[area] = (OK if item["done"] else FAIL, item["detail"])
-    return make_row("fixed_remit", label, cells, "", required=REMIT_AREAS, note=note, remind=False)
+    return make_row("fixed_remit", label, cells, "fixed_remit", required=REMIT_AREAS, note=note, remind=False,
+                    extra={"remit": {s["area"]: {"entries_only": s.get("entries_only")} for s in status}})
 
 
 def fixed_amount_row(period: str, status, err: str = "") -> dict:
@@ -603,6 +606,7 @@ def collect_rows(day: date, log: Callable[[str], None] = print, readers: Optiona
     else:
         rows.append(make_row("prize", "雙月中獎發票", {a: (NA, "雙月沒有") for a in AREAS}, "",
                              note=f"{period} 是雙月，沒有單月中獎發票"))
+    paper_cells = None
     if ei_log is None:
         cells = _error_cells(err)
     else:
@@ -610,7 +614,7 @@ def collect_rows(day: date, log: Callable[[str], None] = print, readers: Optiona
         prize_cells = ei_log_cells(ei_log, "中獎發票更新", prize, not_before=day) if prize else {}
         cells = merge_update_cells(paper_cells, prize_cells)
     rows.append(make_row("paper", "發票紙本及中獎發票更新作業", _agent_wait(cells, cetustek_wait), "invoice_update",
-                         extra={"prize_period": prize or ""}))
+                         extra={"prize_period": prize or "", "paper_cells": paper_cells or cells}))
     cells = ei_log_cells(ei_log, "紙本發票PDF建檔", period, PDF_AREAS, not_before=day) if ei_log is not None \
         else _error_cells(err)
     rows.append(make_row("pdf", "發票PDF（台中有統編）", _agent_wait(cells, cetustek_wait), "pdf", required=PDF_AREAS))
@@ -629,25 +633,39 @@ def collect_rows(day: date, log: Callable[[str], None] = print, readers: Optiona
     rows.append(fixed_expense_row(day, log, readers))
     rows += statement_rows(day, readers, tasks=tasks or [])
 
+    ignore_values, err = read("月初檢查不提醒", lambda: _read_master(IGNORE_SHEET, "A:D"))
+    if err and "Unable to parse range" not in err and "HttpError 400" not in err:  # 還沒存過設定＝沒有這個分頁
+        log(f"⚠️ {err}")
+    return order_rows(apply_ignored(rows, read_ignored(ignore_values or [])))
+
+
+def collect_mid_rows(day: date, log: Callable[[str], None] = print, readers: Optional[dict] = None) -> list[dict]:
+    """每月 5 日／10 日（2026-12-02 Jenny：放在月初下方，月初只留辦公室租金／管理費）。day＝那個月的 1 日，期別＝上個月：
+    固定費用（台灣連線／震旦行／Amazon）、各區固定費用（10 日匯款）、高雄及學院固定費用（期別單月）。"""
+    readers = readers or {}
+    period = previous_period(day)
+
+    def read(name: str, default):
+        try:
+            return readers.get(name, default)(), ""
+        except Exception as exc:
+            return None, f"讀取{name}失敗：{str(exc)[:120]}"
+
     def read_remit():
         from tools.finance_management.fixed_expense_transfer import remit_status
 
         return remit_status(period)
-
-    remit, err = read("各區固定費用匯款", readers.get("各區固定費用匯款", read_remit))
-    rows.append(fixed_remit_row(period, remit, err))
-    rows.append(fixed_amount_row(period, remit, err))
 
     def read_mail():
         from tools.finance_management.taipei_fixed_expense import mail_status
 
         return mail_status(period)
 
-    mail, err = read("台北查信", readers.get("台北查信", read_mail))
-    rows.append(fixed_mail_row(period, mail, err))
-    ignore_values, err = read("月初檢查不提醒", lambda: _read_master(IGNORE_SHEET, "A:D"))
-    if err and "Unable to parse range" not in err and "HttpError 400" not in err:  # 還沒存過設定＝沒有這個分頁
-        log(f"⚠️ {err}")
+    mail, err = read("台北查信", read_mail)
+    rows = [fixed_mail_row(period, mail, err)]
+    remit, err = read("各區固定費用匯款", read_remit)
+    rows += [fixed_remit_row(period, remit, err), fixed_amount_row(period, remit, err)]
+    ignore_values, _err = read("月初檢查不提醒", lambda: _read_master(IGNORE_SHEET, "A:D"))
     return order_rows(apply_ignored(rows, read_ignored(ignore_values or [])))
 
 
@@ -933,6 +951,14 @@ def run_rows(rows: list[dict], day: date, create_task, log: Callable[[str], None
                         messages.append(f"ℹ️ {row['label']}／{area}／{name}：Drive 還沒有鯨躍檔，改排入鯨躍下載")
                     else:
                         messages.append(f"❌ {row['label']}／{area}／{name}：{str(exc)[:200]}")
+    remit_row = by_key.get("fixed_remit")
+    for area in (remit_row or {}).get("todo", []):
+        if remit_row.get("remit", {}).get(area, {}).get("entries_only"):
+            messages.append(f"ℹ️ 各區固定費用／{area}：已匯款只缺分錄，請到【財報】各區固定費用匯款補寫")
+            continue
+        task = create_task("fubon.fixed_expense_transfer", {"area": area, "month": period,
+                                                            "cdp_url": "http://127.0.0.1:9222"}, created_by=created_by)
+        messages.append(f"✅ 各區固定費用／{area}：已排入富邦匯款（{task.get('task_id', '')}），請在富邦核對後按確認")
     amount_row = by_key.get("fixed_amount")
     if amount_row:
         from tools.finance_management.fixed_expense_transfer import transfer_fixed_expenses
