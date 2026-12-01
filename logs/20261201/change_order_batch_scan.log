@@ -1,0 +1,17 @@
+=== 儲值金系統設定.py 版本：2026-05-03-final-staff-notice-aa ===
+[登入] 已登入
+【台北】檸檬後台已登出
+⚠️ 【桃園】同步 ATM 工作表失敗：沒有權限開啟試算表（請把 tool-system 服務帳號加為編輯者）
+❌ 【新竹】讀取清潔異動失敗：APIError: [429]: Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.
+❌ 【高雄】讀取清潔異動失敗：APIError: [429]: Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.
+【台北】1 筆
+　第389列 待收款 車馬費發票 LC00221473 400：開立發票
+
+未備妥／需人工 3 筆（每日 10:00 檢查會另外提醒）
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+已存盤點結果，Tools App 會跳視窗
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+已在 c_a0817c73e9200275a30c8ef72e4c7716dec7a0c29e87abdd87395b768fd17731@group.calendar.google.com 建立提醒：【清潔異動】盤點：可執行 1 筆，請確認後執行
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+已排入 Mac 提醒視窗
