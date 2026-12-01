@@ -22,7 +22,7 @@ def test_schedule_skips_kaohsiung(monkeypatch):
     monkeypatch.setattr(runner, "remind", lambda title, body, prefix: reminders.append(body))
     assert runner.run_fixed_expense_remit(date(2026, 11, 10)) == 0
     assert queued == ["台中"]
-    assert periods == ["202611"] and months == ["202611"]  # 2026-12-02：匯執行月份（記帳月份）那欄
+    assert periods == ["202610"] and months == ["202610"]  # 記帳 11 月 → 費用月份 10 月那欄
     assert "高雄" not in reminders[0]
 
 
@@ -64,10 +64,3 @@ def test_schedule_does_not_bank_entries_only(monkeypatch):
     runner.run_fixed_expense_remit(date(2026, 12, 10))
     assert queued == []
 
-
-def test_fixed_expense_month_is_execution_month_except_first_day():
-    from tools.common.execution_month import fixed_expense_month
-
-    assert fixed_expense_month(date(2026, 12, 10)) == "202612"
-    assert fixed_expense_month(date(2026, 12, 1)) == "202611"  # 每月 1 日執行前一月
-    assert fixed_expense_month(date(2027, 1, 1)) == "202612"

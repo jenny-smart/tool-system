@@ -37,13 +37,13 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
     st.caption("每月 10 日：台中／桃園／新竹依行銷費用總表、高雄 40000 固定匯給台北；學院 47911 自己轉帳，確認收到後勾選寫入台北分錄。"
                "單月另外新增台中固定費用請款（租金、電費）。匯款排入本機 Agent，每區由你在富邦核對後按確認。"
                "排程（排程設定 fixed_expense_remit）每月 10 日 04:00 會自動盤點高雄以外各區並排入。")
-    from tools.common.execution_month import fixed_expense_month
+    from tools.common.execution_month import current_month, data_month
 
-    # 2026-12-02 Jenny：固定費用以執行月份（記帳月份）為基礎，匯同月那欄；每月 1 日預設前一月
-    period = st.text_input("執行月份（記帳月份，YYYYMM；每月 1 日預設前一月）", value=fixed_expense_month(),
-                           key=f"{PREFIX}_period").strip()
-    remit_period = period
-    st.caption(f"匯款期別：{remit_period}（行銷費用總表同月那欄）；台中固定費用請款：{period}")
+    # 2026-12-02 Jenny：欄位填記帳月份；各區固定費用（內勤薪資、勞保…）是前一個月的費用，
+    # 讀行銷費用總表上個月那欄、說明也寫上個月；高雄／學院雙月記帳記上月＋當月；台中租金請款看記帳月份
+    period = st.text_input("記帳月份（YYYYMM，預設本月）", value=current_month(), key=f"{PREFIX}_period").strip()
+    remit_period = data_month(period) or period
+    st.caption(f"匯款費用期別：{remit_period}（記帳月份的上個月那欄）；台中固定費用請款：{period}")
     if st.button("🔍 盤點", key=f"{PREFIX}_scan", type="primary"):
         if len(period) != 6 or not period.isdigit():
             st.error("期別請輸入 YYYYMM，例如 202611")

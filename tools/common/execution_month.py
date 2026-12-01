@@ -1,5 +1,7 @@
-"""月份欄位一律填「執行月份」（2026-12-02 Jenny）：12 月做的事就填 202612，預設本月；
-功能實際處理的資料月份（多半是上個月）由程式換算並顯示在欄位下方，不用自己算。"""
+"""月份欄位一律填「執行月份」＝記帳月份（2026-12-02 Jenny）：12 月做的事就填 202612，預設本月；
+功能實際處理的資料月份（多半是上個月）由程式換算並顯示在欄位下方，不用自己算。
+固定費用：只有辦公室租金／管理費（台北當月、台中單月當月＋次月）、台灣連線是當月；高雄／學院雙月記上月＋當月；
+其餘（震旦、其他租金、Google 行銷費及服務費、內勤薪資、勞保、健保、退休金、2%…）都是前一個月的費用。"""
 from __future__ import annotations
 
 import re
@@ -21,13 +23,6 @@ def is_month(value: str) -> bool:
 def previous_month(month: str) -> str:
     year, mon = int(month[:4]), int(month[4:6])
     return f"{year - 1}12" if mon == 1 else f"{year}{mon - 1:02d}"
-
-
-def fixed_expense_month(day=None) -> str:
-    """固定費用的記帳月份＝執行月份；每月 1 日執行的是前一月（2026-12-02 Jenny）。"""
-    day = day or datetime.now(TW_TZ).date()
-    month = day.strftime("%Y%m")
-    return previous_month(month) if day.day == 1 else month
 
 
 def data_month(execution_month: str) -> str:

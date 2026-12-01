@@ -132,7 +132,7 @@ def merge_update_cells(paper: dict, prize: dict) -> dict[str, tuple[str, str]]:
 
 
 def fixed_remit_row(period: str, status, err: str = "") -> dict:
-    """各區固定費用匯款（記帳月份＝執行月份；月初 1 日執行的是前一月＝期別）：只顯示、不在月初提醒。"""
+    """各區固定費用匯款（費用月份＝期別＝記帳月份的上個月）：只顯示、不在月初提醒。"""
     label = "各區固定費用"
     if status is None:
         return make_row("fixed_remit", label, _error_cells(err), "", required=REMIT_AREAS, remind=False)
@@ -142,7 +142,7 @@ def fixed_remit_row(period: str, status, err: str = "") -> dict:
         item = by_area.get(area)
         if area not in REMIT_AREAS or item is None:
             cells[area] = (NA, "匯款給台北" if area == "台北" else "")
-        elif item["detail"] in ("第72列沒有金額", "單月不記（雙月記上月＋當月）"):
+        elif item["detail"] in ("第72列沒有金額", "雙月記帳才記（上月＋當月）"):
             cells[area] = (NA, item["detail"])
         else:
             cells[area] = (OK if item["done"] else FAIL, item["detail"])

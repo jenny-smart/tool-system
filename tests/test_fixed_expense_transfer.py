@@ -233,14 +233,15 @@ if __name__ == "__main__":
 
 class FixedAmountAreaTests(unittest.TestCase):
     """高雄 40000、學院 47911 固定匯給台北（內勤薪資），不看行銷費用總表；
-    2026-12-02 Jenny：每雙月記錄上月＋當月，單月不記。"""
+    2026-12-02 Jenny：每雙月記帳記上月＋當月。period＝費用月份（記帳月份的上個月）：
+    記帳 202612 → period 202611 → 記 2026.11＋2026.12；記帳單月（period 雙月）不記。"""
 
-    def test_odd_month_has_no_fixed_plan(self):
-        self.assertIsNone(transfer.fixed_amount_plan("202611", "高雄"))
-        self.assertIsNone(transfer.fixed_amount_plan("202611", "學院"))
+    def test_even_expense_period_has_no_fixed_plan(self):
+        self.assertIsNone(transfer.fixed_amount_plan("202612", "高雄"))
+        self.assertIsNone(transfer.fixed_amount_plan("202612", "學院"))
 
     def test_fixed_amount_plans(self):
-        kh = transfer.fixed_amount_plan("202612", "高雄")
+        kh = transfer.fixed_amount_plan("202611", "高雄")
         self.assertEqual(kh["total"], 80000)
         self.assertEqual(kh["taipei_rows"], [
             [False, "", "", "", -40000, "", "", "", "內勤薪資", "", "", "2026.11-內勤薪資-高雄"],
@@ -249,7 +250,7 @@ class FixedAmountAreaTests(unittest.TestCase):
         # 2026-11-05 Jenny：高雄不跑富邦更新 → 只記台北
         self.assertEqual(kh["area_rows"], [])
         self.assertEqual(kh["report_area"], "")
-        academy = transfer.fixed_amount_plan("202612", "學院")
+        academy = transfer.fixed_amount_plan("202611", "學院")
         self.assertEqual((academy["total"], academy["area_rows"], academy["report_area"]), (47911 * 2, [], ""))
         self.assertIs(transfer.select_plan_rows(academy, [41]), academy)
         # 2026-11-05 Jenny：學院自己轉帳，台北拆四個科目，說明欄不加地區
@@ -269,13 +270,13 @@ class FixedAmountAreaTests(unittest.TestCase):
     def test_preview_fixed_areas_do_not_read_marketing_sheet(self):
         with patch.object(transfer, "_marketing_source_location", side_effect=AssertionError("不應讀行銷總表")):
             for area in ("高雄", "學院"):
-                plans = transfer.preview_fixed_expenses("202612", area)["plans"]
+                plans = transfer.preview_fixed_expenses("202611", area)["plans"]
                 self.assertEqual([p["area"] for p in plans], [area])
-                odd = transfer.preview_fixed_expenses("202611", area)
+                odd = transfer.preview_fixed_expenses("202612", area)
                 self.assertEqual((odd["plans"], odd["skipped_areas"]), ([], [area]))
 
     def test_academy_posted_check_only_taipei(self):
-        plan = transfer.fixed_amount_plan("202612", "學院")
+        plan = transfer.fixed_amount_plan("202611", "學院")
         calls = []
 
         def fake_location(area, kind, year=None):

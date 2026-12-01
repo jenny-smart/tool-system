@@ -176,22 +176,24 @@ def _build_plan(
     return _make_plan(period, area, total, transfer_mark, source_items, [area], lenient=lenient)
 
 
-FIXED_AMOUNT_SKIP_DETAIL = "單月不記（雙月記上月＋當月）"
+FIXED_AMOUNT_SKIP_DETAIL = "雙月記帳才記（上月＋當月）"
 
 
-def _previous_period(period: str) -> str:
+def _next_period(period: str) -> str:
     year, month = int(period[:4]), int(period[4:6])
-    return f"{year - 1}12" if month == 1 else f"{year}{month - 1:02d}"
+    return f"{year + 1}01" if month == 12 else f"{year}{month + 1:02d}"
 
 
 def fixed_amount_plan(period: str, area: str) -> dict[str, object] | None:
     """高雄／學院：固定金額匯給台北。台北富邦更新 E 欄記 −金額（內勤薪資減項）；
     高雄不跑富邦更新、學院沒有財報，都不記地區分錄。
-    2026-12-02 Jenny：每雙月記錄上月＋當月兩個月的費用（例 202612 記 2026.11、2026.12）；單月不記（回傳 None）。"""
-    if int(period[4:6]) % 2 == 1:
+    period＝費用期別（記帳月份的上個月，同台中／桃園／新竹讀行銷費用總表的那欄）。
+    2026-12-02 Jenny：每雙月記帳時記上月＋當月兩個月（記帳 202612 → period 202611 → 記 2026.11、2026.12）；
+    記帳月份是單月（period 是雙月）不記，回傳 None。"""
+    if int(period[4:6]) % 2 == 0:
         return None
     amount, subject, has_report = FIXED_AMOUNT_AREAS[area]
-    months = (_previous_period(period), period)
+    months = (period, _next_period(period))
     items: list[tuple[str, int]] = []
     taipei_rows: list = []
     area_rows: list = []
@@ -218,7 +220,7 @@ def fixed_amount_plan(period: str, area: str) -> dict[str, object] | None:
         "eligible": True,
         "fixed_amount": True,
         "self_remit": area in SELF_REMIT_AREAS,
-        "memo": f"{first[:4]}/{first[4:]}＋{period[4:]}{subject}",
+        "memo": f"{first[:4]}/{first[4:]}＋{months[1][4:]}{subject}",
         "items": [{"row_number": 0, "subject": name, "amount": value} for name, value in items],
         "taipei_rows": taipei_rows,
         "area_rows": area_rows,

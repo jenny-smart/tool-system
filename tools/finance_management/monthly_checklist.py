@@ -146,7 +146,7 @@ def fixed_expense_remit_item(month: str) -> dict:
 
     label = "各區固定費用匯款（台中／桃園／新竹／高雄／學院）"
     try:
-        status = remit_status(month)  # 2026-12-02 Jenny：匯執行月份（記帳月份）那欄
+        status = remit_status(previous_month(month))  # 記帳月份的上個月＝費用月份那欄
     except Exception as exc:
         return item("fixed_expense_remit", label, month_day(month, 10), False,
                     f"讀取失敗：{str(exc)[:80]}", runnable=False)
@@ -315,11 +315,11 @@ def _run_one(month: str, entry: dict, create_task, log, created_by: str) -> str:
             if plan.get("self_remit"):
                 from tools.finance_management.fixed_expense_transfer import transfer_fixed_expenses
 
-                res = transfer_fixed_expenses(month, plan["area"])
+                res = transfer_fixed_expenses(previous_month(month), plan["area"])
                 notes.append(f"{plan['area']} 台北分錄新增 {res['statement_rows']} 列")
                 continue
             create_task("fubon.fixed_expense_transfer",
-                        {"area": plan["area"], "month": month, "cdp_url": "http://127.0.0.1:9222"},
+                        {"area": plan["area"], "month": previous_month(month), "cdp_url": "http://127.0.0.1:9222"},
                         created_by=created_by)
         queued = sum(1 for p in plans if not p.get("self_remit"))
         return f"⏳ {label}：已排入本機 Agent {queued} 區，請用手機核准" + (f"；{'；'.join(notes)}" if notes else "")

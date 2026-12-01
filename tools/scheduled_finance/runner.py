@@ -206,16 +206,16 @@ def run_fixed_expense_remit(today: date) -> int:
     - 台中／桃園／新竹：行銷費用總表第72列有金額、第74列空白；高雄 40000、學院 47911 固定匯給台北（內勤薪資）
       已匯款（第74列有日期或台北財報已有同批分錄）的略過，其餘排入 Mac 富邦匯款（在富邦核對後按確認）或只提醒
     - 台中（單月）：另外檢查台中固定費用請款（租金當月＋隔月、電費）是否已新增到請款記錄；電費要輸入金額，缺就提醒
-    期別：匯款＝執行月份（記帳月份）那欄（2026-12-02 Jenny：例 12/10 匯 202612；每月 1 日執行才是前一月）；
-    台中固定費用請款＝當月。"""
+    期別：匯款＝上個月（費用月份；2026-12-02 Jenny：記帳月份 12 月 → 讀行銷費用總表 2026.11 欄、說明寫 2026.11；
+    高雄／學院雙月記帳記上月＋當月）；台中固定費用請款＝當月。"""
     from tools.finance_management.fixed_expense_transfer import remit_status
-    from tools.common.execution_month import fixed_expense_month
+    from tools.finance_management.monthly_checklist import previous_month
     from tools.finance_management.taichung_fixed_expense import taichung_status
     from tools.scheduling.schedule_settings import MODE_QUEUE, get_mode
 
     month = today.strftime("%Y%m")
-    period = fixed_expense_month(today)
-    log(f"匯款期別：{period}（執行月份＝記帳月份）；台中固定費用請款期別：{month}")
+    period = previous_month(month)
+    log(f"記帳月份：{month}；匯款費用期別：{period}（上個月）；台中固定費用請款期別：{month}")
     status = [s for s in remit_status(period) if s["area"] not in SCHEDULE_SKIP_AREAS]
     log("排程不跑：" + "、".join(SCHEDULE_SKIP_AREAS))
     ready = [s for s in status if not s["done"]]
