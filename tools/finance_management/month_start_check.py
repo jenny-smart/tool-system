@@ -67,9 +67,9 @@ ROW_ORDER = (
     "newebpay_files", "newebpay_invoice", "newebpay_balance",
     "revenue_cash_flow", "revenue_export", "fubon", "yuanta", "cash_gap", "fixed",
     # 每月 5 日／10 日（collect_mid_rows）
-    "fixed_mail", "fixed_remit", "fixed_amount",
+    "fixed_mail", "fixed_remit",
 )
-MID_ROW_KEYS = ("fixed_mail", "fixed_remit", "fixed_amount")
+MID_ROW_KEYS = ("fixed_mail", "fixed_remit")
 DISPLAY_LABELS = {
     "refund_report": "已退款（每月限執行一次，除非手動執行）",
     "prepaid_report": "預收（每月限執行一次，除非手動執行）",
@@ -134,54 +134,62 @@ def merge_update_cells(paper: dict, prize: dict) -> dict[str, tuple[str, str]]:
     return cells
 
 
+FIXED_AMOUNT_COLUMNS = {"高雄": "高雄", "學院": "台北"}  # 學院不在表格欄位，分錄寫台北財報 → 顯示在台北欄
+
+
 def fixed_remit_row(period: str, status, err: str = "") -> dict:
-    """各區固定費用（台中／桃園／新竹）：讀行銷費用總表期別那欄；10 日排程匯款並寫台北財報分錄，
-    月初只顯示、不執行、不提醒（2026-12-02 Jenny）。"""
+    """各區固定費用（2026-12-02 Jenny，高雄及學院併在這裡）：
+    - 台中／桃園／新竹：讀行銷費用總表期別那欄，10 日匯款並加入台北財報分錄
+    - 高雄／學院：期別單月加入台北財報分錄（當月＋次月）；期別雙月不記。學院顯示在台北欄"""
     label = "各區固定費用"
-    note = f"讀行銷費用總表 {period[:4]}.{period[4:]} 那欄；10 日匯款並加入台北財報分錄"
+    nxt = f"{int(period[:4]) + (period[4:] == '12')}{1 if period[4:] == '12' else int(period[4:]) + 1:02d}"
+    odd = int(period[4:6]) % 2 == 1
+    note = (f"台中／桃園／新竹讀行銷費用總表 {period[:4]}.{period[4:]} 那欄，10 日匯款；"
+            + (f"高雄及學院記 {period[:4]}/{period[4:]}、{nxt[:4]}/{nxt[4:]}（台北欄＝學院）" if odd else "高雄及學院期別雙月不記"))
+    required = REMIT_AREAS + (tuple(FIXED_AMOUNT_COLUMNS.values()) if odd else ())
     if status is None:
-        return make_row("fixed_remit", label, _error_cells(err), "", required=REMIT_AREAS, remind=False, note=note)
-    by_area = {s["area"]: s for s in status}
-    cells = {}
-    for area in AREAS:
-        item = by_area.get(area)
-        if area not in REMIT_AREAS or item is None:
-            cells[area] = (NA, "")
-        elif item["detail"] == "第72列沒有金額":
-            cells[area] = (NA, item["detail"])
-        else:
-            cells[area] = (OK if item["done"] else FAIL, item["detail"])
-    return make_row("fixed_remit", label, cells, "fixed_remit", required=REMIT_AREAS, note=note, remind=False,
-                    extra={"remit": {s["area"]: {"entries_only": s.get("entries_only")} for s in status}})
-
-
-def fixed_amount_row(period: str, status, err: str = "") -> dict:
-    """高雄及學院固定費用：期別單月時執行，加入台北財報分錄（當月＋次月，例 202611 記 2026/11、2026/12）。
-    學院不在表格欄位，顯示在「台北」欄（分錄寫在台北財報）。"""
-    label = "高雄及學院固定費用"
-    column = {"高雄": "高雄", "學院": "台北"}
-    if int(period[4:6]) % 2 == 0:
-        cells = {a: (NA, "期別雙月不記") if a in column.values() else (NA, "") for a in AREAS}
-        return make_row("fixed_amount", label, cells, "", required=(), note="期別單月才記（當月＋次月）")
-    if status is None:
-        return make_row("fixed_amount", label, _error_cells(err), "", required=tuple(column.values()))
+        return make_row("fixed_remit", label, _error_cells(err), "", required=required, remind=False, note=note)
     by_area = {s["area"]: s for s in status}
     cells = {a: (NA, "") for a in AREAS}
-    for area, col in column.items():
+    for area in REMIT_AREAS:
         item = by_area.get(area)
-        if item is None:
+        if item is None or item["detail"] == "第72列沒有金額":
+            cells[area] = (NA, (item or {}).get("detail", ""))
+        else:
+            cells[area] = (OK if item["done"] else FAIL, item["detail"])
+    for area, col in FIXED_AMOUNT_COLUMNS.items():
+        item = by_area.get(area)
+        if not odd:
+            cells[col] = (NA, f"{area}：期別雙月不記")
+        elif item is None:
             cells[col] = (FAIL, f"{area}：沒有計畫")
         else:
             cells[col] = (OK if item["done"] else FAIL, f"{area}：{item['detail']}")
-    nxt = f"{int(period[:4]) + (period[4:] == '12')}{1 if period[4:] == '12' else int(period[4:]) + 1:02d}"
-    return make_row("fixed_amount", label, cells, "fixed_amount", required=tuple(column.values()),
-                    note=f"記 {period[:4]}/{period[4:]}、{nxt[:4]}/{nxt[4:]}；台北欄＝學院", extra={"columns": column})
+    return make_row("fixed_remit", label, cells, "fixed_remit", required=required, note=note, remind=False,
+                    extra={"remit": {s["area"]: {"entries_only": s.get("entries_only")} for s in status}})
+
+
+def run_fixed_amount_entries(row: dict, period: str, messages: list[str], runner=None) -> None:
+    """各區固定費用列裡的高雄／學院：直接加入台北財報分錄（不經銀行）。"""
+    from tools.finance_management.fixed_expense_transfer import transfer_fixed_expenses
+
+    runner = runner or transfer_fixed_expenses
+    column_to_area = {col: area for area, col in FIXED_AMOUNT_COLUMNS.items()}
+    for col in row.get("todo", []):
+        area = column_to_area.get(col)
+        if not area:
+            continue
+        try:
+            res = runner(period, area)
+            messages.append(f"✅ {row['label']}／{area}：台北財報分錄新增 {res['statement_rows']} 列")
+        except Exception as exc:
+            messages.append(f"❌ {row['label']}／{area}：{str(exc)[:200]}")
 
 
 def fixed_mail_row(period: str, status, err: str = "") -> dict:
-    """固定費用（台灣連線／震旦行／Amazon）：加入請款記錄／台北期別月份（例 202611 記 2026.11）。
+    """台北固定費用（眾點／震旦行／Amazon）：加入請款記錄／台北期別月份（例 202611 記 2026.11）；台灣連線在月度盤點。
     信件可能 1 日還沒到，5／8／10 日排程會再查信，所以月初不提醒。"""
-    label = "固定費用（台灣連線／震旦行／Amazon）"
+    label = "台北固定費用（眾點／震旦行／Amazon）"
     if status is None:
         return make_row("fixed_mail", label, _error_cells(err), "", required=("台北",), remind=False)
     names = {"Amazon Web Services": "Amazon"}
@@ -640,8 +648,8 @@ def collect_rows(day: date, log: Callable[[str], None] = print, readers: Optiona
 
 
 def collect_mid_rows(day: date, log: Callable[[str], None] = print, readers: Optional[dict] = None) -> list[dict]:
-    """每月 5 日／10 日（2026-12-02 Jenny：放在月初下方，月初只留辦公室租金／管理費）。day＝那個月的 1 日，期別＝上個月：
-    固定費用（台灣連線／震旦行／Amazon）、各區固定費用（10 日匯款）、高雄及學院固定費用（期別單月）。"""
+    """每月 5 日／10 日（2026-12-02 Jenny：月初只留辦公室租金／管理費）。day＝那個月的 1 日，期別＝上個月：
+    台北固定費用（眾點／震旦行／Amazon）、各區固定費用（含高雄及學院）。"""
     readers = readers or {}
     period = previous_period(day)
 
@@ -664,7 +672,7 @@ def collect_mid_rows(day: date, log: Callable[[str], None] = print, readers: Opt
     mail, err = read("台北查信", read_mail)
     rows = [fixed_mail_row(period, mail, err)]
     remit, err = read("各區固定費用匯款", read_remit)
-    rows += [fixed_remit_row(period, remit, err), fixed_amount_row(period, remit, err)]
+    rows.append(fixed_remit_row(period, remit, err))
     ignore_values, _err = read("月初檢查不提醒", lambda: _read_master(IGNORE_SHEET, "A:D"))
     return order_rows(apply_ignored(rows, read_ignored(ignore_values or [])))
 
@@ -952,25 +960,15 @@ def run_rows(rows: list[dict], day: date, create_task, log: Callable[[str], None
                     else:
                         messages.append(f"❌ {row['label']}／{area}／{name}：{str(exc)[:200]}")
     remit_row = by_key.get("fixed_remit")
-    for area in (remit_row or {}).get("todo", []):
+    for area in [a for a in (remit_row or {}).get("todo", []) if a in REMIT_AREAS]:
         if remit_row.get("remit", {}).get(area, {}).get("entries_only"):
             messages.append(f"ℹ️ 各區固定費用／{area}：已匯款只缺分錄，請到【財報】各區固定費用匯款補寫")
             continue
         task = create_task("fubon.fixed_expense_transfer", {"area": area, "month": period,
                                                             "cdp_url": "http://127.0.0.1:9222"}, created_by=created_by)
         messages.append(f"✅ 各區固定費用／{area}：已排入富邦匯款（{task.get('task_id', '')}），請在富邦核對後按確認")
-    amount_row = by_key.get("fixed_amount")
-    if amount_row:
-        from tools.finance_management.fixed_expense_transfer import transfer_fixed_expenses
-
-        column_to_area = {col: area for area, col in amount_row.get("columns", {}).items()}
-        for col in amount_row["todo"]:
-            area = column_to_area.get(col, col)
-            try:
-                res = runners.get("fixed_amount", transfer_fixed_expenses)(period, area)
-                messages.append(f"✅ 高雄及學院固定費用／{area}：台北財報分錄新增 {res['statement_rows']} 列")
-            except Exception as exc:
-                messages.append(f"❌ 高雄及學院固定費用／{area}：{str(exc)[:200]}")
+    if remit_row:
+        run_fixed_amount_entries(remit_row, period, messages, runners.get("fixed_amount"))
     mail_row = by_key.get("fixed_mail")
     if mail_row:
         from tools.finance_management.taipei_fixed_expense import submit_taipei_fixed_expenses

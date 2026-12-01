@@ -353,7 +353,7 @@ def submit_taipei_fixed_expenses(period: str, run_type: str = "手動", only: se
     return {"period": period, "period_label": period_label, "mail_period_label": mail_label, "sheet_title": sheet_title, "rows_added": len(rows), "items": items, "errors": errors, "mailbox": mailbox_user}
 
 
-MONTH_START_MAIL_ITEMS = ("台灣連線", "震旦行", "Amazon Web Services")
+MONTH_START_MAIL_ITEMS = ("眾點", "震旦行", "Amazon Web Services")  # 台灣連線在月度盤點（2026-12-02）
 
 
 def mail_status(period: str, labels=MONTH_START_MAIL_ITEMS) -> dict[str, bool]:

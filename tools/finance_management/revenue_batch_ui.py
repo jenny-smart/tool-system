@@ -18,12 +18,12 @@ def render(log, username="", group="cash_flow"):
     group_label = next(label for key, label, _steps in batch.GROUPS if key == group)
     from tools.common.execution_month import month_input
 
-    # 2026-12-02 Jenny：填執行月份，期別＝上個月-2 由程式換算
-    _month, data = month_input(f"revenue_batch_exec_month_{group}", what="期別")
-    period = f"{data}-2" if data else ""
+    # 2026-12-02 Jenny：先地區、後期別；填執行月份，期別＝上個月-2 由程式換算
     area_options = batch.RECONCILE_AREAS if group == "cash_flow" else batch.AREAS
     areas = st.multiselect("盤點地區（可複選）", area_options, default=default_areas(area_options),
                            key=f"revenue_batch_areas_{group}")
+    _month, data = month_input(f"revenue_batch_exec_month_{group}", what="期別")
+    period = f"{data}-2" if data else ""
     st.caption(f"任務：{group_label}。盤點會逐項列出，可單獨勾選補跑。")
     if st.button("🔍 盤點", type="primary", disabled=not areas, key=f"revenue_batch_scan_{group}"):
         with st.spinner("讀取各地區完成紀錄中…"):

@@ -3848,7 +3848,8 @@ INTEGRATED_CYCLES = {
     "【整合執行】月初（1日所有排程）": ("每月", "每月1日（全部月初工作盤點）"),
     "【整合執行】月初藍新＋鯨躍 → 現金缺口": ("每月", "每月1日 07:00"),
     "【整合執行】月初藍新發票補查＋現金缺口重算": ("每月", "每月1日 09:00"),
-    "【整合執行】每月5日／10日（台灣連線／震旦行／Amazon、各區及高雄學院固定費用）": ("每月", "每月5、10日 09:30"),
+    "【整合執行】台北固定費用（眾點／震旦行／Amazon）": ("每月", "每月5、8、10日 09:00"),
+    "【整合執行】各區固定費用": ("每月", "每月5、10日 09:30（各區匯款 10日 04:00）"),
     "【整合執行】儲值金完整流程（複製＋轉檔＋搬運＋套用公式）": ("每月", "每月1日 00:40"),
     "【整合執行】財報營收｜⑥–⑩ 金流對帳": ("每月", "每月1日 09:00 起，藍新收退款＋鯨躍發票＋富邦明細完成後（09:00～19:30 每30分鐘檢查）"),
     "【整合執行】財報營收｜⑪–⑬ 搬入營收總表＋財報": ("每月", "每月・手動（無排程）"),
@@ -3879,7 +3880,8 @@ FINANCE_TASKS = [
     {"name": "【整合執行】月初（1日所有排程）", "handler": None, "enabled": True},
     {"name": "【整合執行】月初藍新＋鯨躍 → 現金缺口", "handler": None, "enabled": True},
     {"name": "【整合執行】月初藍新發票補查＋現金缺口重算", "handler": None, "enabled": True},
-    {"name": "【整合執行】每月5日／10日（台灣連線／震旦行／Amazon、各區及高雄學院固定費用）", "handler": None, "enabled": True},
+    {"name": "【整合執行】台北固定費用（眾點／震旦行／Amazon）", "handler": None, "enabled": True},
+    {"name": "【整合執行】各區固定費用", "handler": None, "enabled": True},
     {"name": "【整合執行】儲值金完整流程（複製＋轉檔＋搬運＋套用公式）", "handler": run_vip_full_pipeline, "enabled": True},
     {"name": "【整合執行】財報營收｜⑥–⑩ 金流對帳", "handler": None, "enabled": True},
     {"name": "【整合執行】財報營收｜⑪–⑬ 搬入營收總表＋財報", "handler": None, "enabled": True},
@@ -4338,7 +4340,8 @@ if can_access_system("finance_management"):
         st.session_state.setdefault("_scan_popup_dismissed", set()).add(_scan_entry["key"])
         scan_result_dialog(_scan_entry)
 
-sys_col, func_col = st.columns([1, 1])
+# 2026-12-02 Jenny：整個 Tools App 由上而下：執行系統 → 執行功能 → 執行地區 → 期別或其他欄位
+sys_col, func_col = st.container(), st.container()
 
 with sys_col:
     st.markdown('<div class="field-label">🗂️ 執行系統</div>', unsafe_allow_html=True)
@@ -4448,21 +4451,23 @@ if system_type == "finance_management" and selected_function == "【整合執行
     render_agent_task_progress(("month_start.", "newebpay.", "cetustek."))
     st.stop()
 
-if system_type == "finance_management" and selected_function == "【整合執行】每月5日／10日（台灣連線／震旦行／Amazon、各區及高雄學院固定費用）":
-    # 2026-12-02 Jenny：月初只留辦公室租金／管理費，其餘固定費用放這裡（每月 5 日、10 日排程）
+# 2026-12-02 Jenny：月初只留辦公室租金／管理費；台北固定費用、各區固定費用各自一個整合執行（期別＝上個月）
+MONTH_MID_PAGES = {
+    "【整合執行】台北固定費用（眾點／震旦行／Amazon）": (("fixed_mail",), "台北固定費用：眾點／震旦行／Amazon 查信，加入請款記錄／台北期別月份（例 12 月記 2026.11）。"
+                            "排程每月 5、8、10 日查信；台灣連線在【整合執行】月度盤點。"),
+    "【整合執行】各區固定費用": (("fixed_remit",), "各區固定費用（期別＝上個月）：台中／桃園／新竹讀行銷費用總表期別那欄，10 日匯款並加入台北財報分錄；"
+                             "高雄及學院在期別單月加入台北財報分錄（當月＋次月），學院顯示在台北欄。"
+                             "排程：5、10 日 09:30 寫高雄及學院分錄；10 日 04:00 排入各區富邦匯款；10 日還沒完成會提醒。"),
+}
+if system_type == "finance_management" and selected_function in MONTH_MID_PAGES:
     st.markdown("</div>", unsafe_allow_html=True)
     fresh_module("tools.finance_management.fixed_expense_transfer")
     fresh_module("tools.finance_management.taipei_fixed_expense")
     _mid_check = fresh_module("tools.finance_management.month_start_check")
     render_month_mid_check = fresh_module("tools.finance_management.month_start_check_ui").render
-    render_month_mid_check(
-        create_local_agent_task, add_log, st.session_state.get("username", ""), prefix="month_mid_check",
-        collect=_mid_check.collect_mid_rows,
-        intro="每月 5 日、10 日（期別＝上個月，例 12 月處理 202611）："
-              "① 固定費用（台灣連線／震旦行／Amazon）查信加入請款記錄／台北期別月份；"
-              "② 各區固定費用：台中／桃園／新竹讀行銷費用總表期別那欄，10 日匯款並加入台北財報分錄；"
-              "③ 高雄及學院固定費用：期別單月加入台北財報分錄（當月＋次月）。"
-              "排程每月 5、10 日 09:30 自動做 ①③，各區匯款由 10 日 04:00 排程排入；10 日還沒完成會提醒。")
+    _mid_keys, _mid_intro = MONTH_MID_PAGES[selected_function]
+    render_month_mid_check(create_local_agent_task, add_log, st.session_state.get("username", ""), keys=_mid_keys,
+                           prefix="month_mid_" + _mid_keys[0], collect=_mid_check.collect_mid_rows, intro=_mid_intro)
     LOG_PLACEHOLDER = st.empty()
     render_log()
     render_agent_task_progress(("fubon.",))
@@ -4640,7 +4645,7 @@ deep_clean_lunar_new_year_end = None
 deep_clean_settings_spreadsheet_id = MASTER_CONFIG_SPREADSHEET_ID
 deep_clean_season_year = datetime.now(TW_TZ).year
 
-date_col, area_col = st.columns([1, 1])  # 2026-12-02 Jenny：地區欄位加大
+area_col, date_col = st.container(), st.container()  # 地區在前、期別等欄位在後（先建的容器先顯示）
 
 with date_col:
     if system_type == "monthly_scheduler" and selected_function in monthly_order_functions:

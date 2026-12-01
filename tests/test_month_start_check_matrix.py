@@ -46,7 +46,7 @@ def readers(**overrides):
                 {"area": "新竹", "done": True, "detail": "第72列沒有金額"},
                 {"area": "高雄", "done": False, "detail": "待匯款"},
                 {"area": "學院", "done": False, "detail": "待匯款", "self_remit": True}],
-            "台北查信": lambda: {"台灣連線": True, "震旦行": False, "Amazon Web Services": True}}
+            "台北查信": lambda: {"眾點": True, "震旦行": False, "Amazon Web Services": True}}
     base.update(overrides)
     return base
 
@@ -69,8 +69,9 @@ def test_rows_per_function_and_area_with_done_mark():
     remit = mid["fixed_remit"]  # 10 日匯款
     assert remit["todo"] == ["桃園"] and not remit["remind"] and remit["runnable"]
     assert remit["cells"]["新竹"][0] == chk.NA and remit["cells"]["高雄"][0] == chk.NA
-    assert mid["fixed_amount"]["done"]  # 期別 202610 雙月不記
+    assert remit["cells"]["台北"] == (chk.NA, "學院：期別雙月不記")  # 期別 202610 雙月：高雄及學院不記
     mail = mid["fixed_mail"]
+    assert mail["label"] == "台北固定費用（眾點／震旦行／Amazon）"
     assert mail["todo"] == ["台北"] and mail["mail_items"] == ["震旦行"] and not mail["remind"]
     assert rows["revenue_cash_flow"]["done"] and rows["revenue_export"]["done"]
     assert rows["refund_report"]["done"] and rows["refund_report"]["cells"]["高雄"][0] == chk.OK  # all 成功
@@ -576,30 +577,33 @@ def test_paper_row_is_paper_plus_prize_update_and_prize_row_is_download():
     assert calls == [("paper", "桃園", "202611"), ("prize", "桃園", "20260910")]
 
 
-def test_odd_period_kaohsiung_and_academy_entries():
-    """期別單月：高雄及學院固定費用（當月＋次月）在月初直接加入台北財報分錄；學院顯示在台北欄。"""
+def test_odd_period_kaohsiung_and_academy_in_remit_row():
+    """各區固定費用（高雄及學院併入）：期別單月時高雄／學院直接加入台北財報分錄，台中／桃園／新竹排入富邦匯款。"""
     day = date(2026, 12, 1)  # 期別 202611
-    rows = {r["key"]: r for r in chk.collect_mid_rows(day, log=lambda _t: None, readers=readers())}
-    row = rows["fixed_amount"]
-    assert row["todo"] == ["台北", "高雄"] and row["runnable"] and "2026/11、2026/12" in row["note"]
+    row = {r["key"]: r for r in chk.collect_mid_rows(day, log=lambda _t: None, readers=readers())}["fixed_remit"]
+    assert row["todo"] == ["台北", "桃園", "高雄"] and row["runnable"] and "2026/11、2026/12" in row["note"]
     assert row["cells"]["台北"][1].startswith("學院：")
-    calls = []
-    messages = chk.run_rows([row], day, lambda *a, **k: {}, log=lambda _t: None,
+    calls, queued = [], []
+    messages = chk.run_rows([row], day, lambda a, p, created_by: queued.append((a, p["area"])) or {"task_id": "q"},
+                            log=lambda _t: None,
                             runners={"fixed_amount": lambda p, a: calls.append((p, a)) or {"statement_rows": 2}})
+    assert queued == [("fubon.fixed_expense_transfer", "桃園")]
     assert calls == [("202611", "學院"), ("202611", "高雄")] and all(m.startswith("✅") for m in messages)
 
 
 def test_mid_month_schedule_auto_runs_mail_and_kaohsiung_then_reminds_on_10th(monkeypatch):
     from tools.scheduled_finance import runner
 
-    mid = [chk.make_row("fixed_mail", "台灣連線…", {"台北": (chk.FAIL, "")}, "fixed_mail", required=("台北",), remind=False),
-           chk.make_row("fixed_remit", "各區固定費用", {"桃園": (chk.FAIL, "")}, "fixed_remit", required=("桃園",)),
-           chk.make_row("fixed_amount", "高雄及學院", {"高雄": (chk.OK, "")}, "fixed_amount", required=("高雄",))]
+    mid = [chk.make_row("fixed_mail", "台北固定費用", {"台北": (chk.FAIL, "")}, "fixed_mail", required=("台北",), remind=False),
+           chk.make_row("fixed_remit", "各區固定費用", {"桃園": (chk.FAIL, ""), "高雄": (chk.FAIL, "")}, "fixed_remit",
+                        required=("桃園", "高雄"))]
+    entries = []
+    monkeypatch.setattr(chk, "run_fixed_amount_entries", lambda row, period, messages, runner=None: entries.append(period))
     monkeypatch.setattr(chk, "collect_mid_rows", lambda day, log=None: mid)
     ran, reminded = [], []
     monkeypatch.setattr(chk, "run_rows", lambda rows, day, create_task, **k: ran.append([r["key"] for r in rows]) or [])
     monkeypatch.setattr(runner, "remind", lambda title, body, prefix: reminded.append(title))
     runner.run_month_mid_check(date(2026, 12, 5))
-    assert ran == [["fixed_mail"]] and reminded == []  # 各區匯款不在這裡排；5 日不提醒
+    assert ran == [["fixed_mail"]] and entries == ["202611"] and reminded == []  # 各區匯款不在這裡排；5 日不提醒
     runner.run_month_mid_check(date(2026, 12, 10))
     assert reminded and "2 項" in reminded[0]

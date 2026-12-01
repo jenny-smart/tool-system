@@ -69,7 +69,10 @@ def _signed_total(items: list[dict]) -> int:
 def render(create_task: Callable, log: Callable[[str], None], username: str = "") -> None:
     from tools.common.execution_month import current_month, data_month, is_month
 
-    # 2026-12-02 Jenny：欄位填 202612 就執行行銷費用總表 2026.12 那欄（預設上個月：10 日匯上個月那欄）
+    # 2026-12-02 Jenny：先地區、後期別
+    picked_areas = st.multiselect("地區", _areas(), default=default_areas(_areas()), key=f"{PREFIX}_areas")
+    areas = [area for area in _areas() if area in picked_areas]
+    # 欄位填 202612 就執行行銷費用總表 2026.12 那欄（預設上個月：10 日匯上個月那欄）
     period = st.text_input("期別（YYYYMM，行銷費用總表那欄；預設上個月）", value=data_month(current_month()),
                            key=f"{PREFIX}_period").strip()
     if is_month(period):
@@ -77,9 +80,6 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
     st.caption("選擇地區按「盤點」→ 勾選科目 → 「新增分錄」只寫台北／各區富邦更新分錄；"
                "「富邦匯款給台北」另外選地區（預設台中），匯完自動同步明細、補分錄、回填第74列。")
     st.caption("每月 10 日 04:00 排程（排程設定 fixed_expense_remit）會自動盤點高雄以外各區並排入富邦匯款。")
-
-    picked_areas = st.multiselect("地區", _areas(), default=default_areas(_areas()), key=f"{PREFIX}_areas")
-    areas = [area for area in _areas() if area in picked_areas]
 
     if st.button("🔍 盤點", key=f"{PREFIX}_scan", type="primary", disabled=not areas):
         if len(period) != 6 or not period.isdigit():

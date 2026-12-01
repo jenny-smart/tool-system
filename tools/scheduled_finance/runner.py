@@ -18,7 +18,7 @@ target：
   cash_gap_check          全區現金缺口 → 預收款金額 → 貼 review「現金缺口」區塊 → 列出還沒有數字的項目
   cash_gap_followup       同上（2～10 日重算；上游晚做的數字會補進來），還缺就建提醒
   month_start_check       月初檢查
-  month_mid_check         每月 5 日／10 日：台灣連線／震旦行／Amazon 查信、高雄及學院分錄、各區固定費用盤點
+  month_mid_check         每月 5 日／10 日：台北固定費用（眾點／震旦行／Amazon）查信、各區固定費用（高雄及學院分錄＋盤點）
   accounting_reminder     會計事務所費用確認提醒
   mof_serial              鯨躍字軌（下個月要用的那期，雙月 18 日執行）：盤點各區是否已配號 → 排入財政部登入＋完整流程，提醒登入
   mof_serial_check        字軌未完成提醒
@@ -163,25 +163,36 @@ def run_fixed_expense(today: date) -> int:
 
 def run_month_mid_check(today: date) -> int:
     """每月 5 日／10 日（2026-12-02 Jenny）：期別＝上個月
-    - 固定費用（台灣連線／震旦行／Amazon）：還沒新增的查信新增到請款記錄／台北
-    - 高雄及學院固定費用：期別單月加入台北財報分錄（當月＋次月）
-    - 各區固定費用：只盤點（10 日由 fixed_expense_remit 排入富邦匯款）
+    - 台北固定費用（眾點／震旦行／Amazon）：還沒新增的查信新增到請款記錄／台北
+    - 各區固定費用：高雄及學院期別單月直接加入台北財報分錄（當月＋次月）；
+      台中／桃園／新竹只盤點（10 日由 fixed_expense_remit 排入富邦匯款）
     10 日（當月最後一次）還沒完成的建行事曆提醒。"""
     from tools.finance_management import month_start_check as chk
 
     day = today.replace(day=1)
+    period = previous_period(day)
     rows = chk.collect_mid_rows(day, log=log)
-    auto = [r for r in rows if r["key"] in ("fixed_mail", "fixed_amount") and r["runnable"]]
-    if auto:
-        chk.run_rows(auto, day, lambda *a, **k: {}, log=log, created_by="排程系統")
+    by_key = {r["key"]: r for r in rows}
+    ran = False
+    if by_key.get("fixed_mail", {}).get("runnable"):
+        chk.run_rows([by_key["fixed_mail"]], day, lambda *a, **k: {}, log=log, created_by="排程系統")
+        ran = True
+    remit = by_key.get("fixed_remit")
+    if remit and any(col in remit["todo"] for col in chk.FIXED_AMOUNT_COLUMNS.values()):
+        messages: list[str] = []
+        chk.run_fixed_amount_entries(remit, period, messages)
+        for message in messages:
+            log(message)
+        ran = True
+    if ran:
         rows = chk.collect_mid_rows(day, log=log)
     todo = [r for r in rows if not r["done"]]
     for row in rows:
         log(f"{row['label']}：{chk.summary_text(row)}")
     if todo and today.day >= 10:
         body = "\n".join(f"・{r['label']}：{chk.summary_text(r)}" for r in todo)
-        remind(f"【每月5日／10日】{len(todo)} 項還沒完成", body +
-               "\n\n到 Tools App【整合執行】每月5日／10日 處理。", "【每月5日／10日】")
+        remind(f"【固定費用】{len(todo)} 項還沒完成", body +
+               "\n\n到 Tools App【整合執行】台北固定費用／各區固定費用 處理。", "【固定費用】")
     return 0
 
 
@@ -233,7 +244,8 @@ def run_fixed_expense_remit(today: date) -> int:
     month = today.strftime("%Y%m")
     period = previous_month(month)
     log(f"記帳月份：{month}；匯款費用期別：{period}（上個月）；台中固定費用請款期別：{month}")
-    status = [s for s in remit_status(period) if s["area"] not in SCHEDULE_SKIP_AREAS]
+    # 高雄／學院（固定金額）由 month_mid_check 直接寫台北財報分錄，這裡只排台中／桃園／新竹的富邦匯款
+    status = [s for s in remit_status(period) if s["area"] not in SCHEDULE_SKIP_AREAS and not s.get("fixed")]
     log("排程不跑：" + "、".join(SCHEDULE_SKIP_AREAS))
     ready = [s for s in status if not s["done"]]
     for s in status:
