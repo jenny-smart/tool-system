@@ -964,13 +964,23 @@ def run_rows(rows: list[dict], day: date, create_task, log: Callable[[str], None
                         messages.append(f"❌ {row['label']}／{area}／{name}：{str(exc)[:200]}")
     remit_row = by_key.get("fixed_remit")
     remit_areas = [a for a in (remit_row or {}).get("todo", []) if a in REMIT_AREAS]
+    # 已匯款只缺分錄：直接補寫台北／各區財報分錄（不經銀行、不用勾匯款）
+    entries_only = [a for a in remit_areas if remit_row.get("remit", {}).get(a, {}).get("entries_only")]
+    if entries_only:
+        from tools.finance_management.fixed_expense_transfer import transfer_fixed_expenses
+
+        write_entries = runners.get("fixed_entries", transfer_fixed_expenses)
+        for area in entries_only:
+            try:
+                res = write_entries(period, area)
+                messages.append(f"✅ 各區固定費用／{area}：已匯款，補寫財報分錄 {res['statement_rows']} 列")
+            except Exception as exc:
+                messages.append(f"❌ 各區固定費用／{area}：補寫分錄失敗：{str(exc)[:200]}")
+    remit_areas = [a for a in remit_areas if a not in entries_only]
     if remit_areas and not options.get("remit"):
         messages.append(f"ℹ️ 各區固定費用／{'、'.join(remit_areas)}：沒有勾選「富邦匯款」，這次不匯款")
         remit_areas = []
     for area in remit_areas:
-        if remit_row.get("remit", {}).get(area, {}).get("entries_only"):
-            messages.append(f"ℹ️ 各區固定費用／{area}：已匯款只缺分錄，請到【財報】各區固定費用匯款補寫")
-            continue
         task = create_task("fubon.fixed_expense_transfer", {"area": area, "month": period,
                                                             "cdp_url": "http://127.0.0.1:9222"}, created_by=created_by)
         messages.append(f"✅ 各區固定費用／{area}：已排入富邦匯款（{task.get('task_id', '')}），請在富邦核對後按確認")

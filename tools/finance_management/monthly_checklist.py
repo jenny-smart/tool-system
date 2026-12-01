@@ -178,7 +178,7 @@ def taichung_billing_item(month: str) -> dict:
         missing = [f"讀取失敗：{str(exc)[:60]}"]
     return item("taichung_billing", label, month_day(month, 10), not missing,
                 ("還沒新增：" + "、".join(missing)) if missing else "都已新增到請款記錄",
-                runnable=False, page="【財報】台中固定費用請款")
+                runnable=False, page="【整合執行】固定費用（辦公室租金）")
 
 
 def cash_gap_item(month: str) -> dict:
