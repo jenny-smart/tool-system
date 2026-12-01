@@ -151,7 +151,7 @@ def fixed_expense_remit_item(month: str) -> dict:
         return item("fixed_expense_remit", label, month_day(month, 10), False,
                     f"讀取失敗：{str(exc)[:80]}", runnable=False)
     todo = [x for x in status if not x["done"]]
-    detail = ("待匯款：" + "、".join(f"{x['area']} {x['total']:,}" for x in todo)) if todo else \
+    detail = ("待處理：" + "、".join(f"{x['area']} {x['total']:,}" + ("（待寫分錄）" if x.get("entries_only") else "") for x in todo)) if todo else \
         "、".join(f"{x['area']} {x['detail']}" for x in status)
     return item("fixed_expense_remit", label, month_day(month, 10), not todo, detail,
                 plans=[{"area": x["area"]} for x in todo])

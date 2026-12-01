@@ -647,26 +647,51 @@ def preview_fixed_expenses(period: str, area: str = "全區", lenient: bool = Fa
     }
 
 
+def missing_entry_count(plan: dict[str, object]) -> int:
+    """台北／分店財報還缺幾列本批固定費用分錄（0＝都寫好了）。"""
+    report_area = str(plan["report_area"])
+    locations = [("台北", plan["taipei_rows"])]
+    if report_area and plan["area_rows"]:
+        locations.append((report_area, plan["area_rows"]))
+    year = _plan_year(plan)
+    missing = 0
+    for area, planned_rows in locations:
+        spreadsheet_id, title = resolve_statement_location(area, "富邦更新", year=year)
+        existing = _read_values(spreadsheet_id, title, "A:L")
+        missing += len(_missing_statement_rows(existing, planned_rows, area))
+    return missing
+
+
 def remit_status(period: str) -> list[dict[str, object]]:
-    """每月 10 日盤點：各區（台中／桃園／新竹 行銷費用總表；高雄／學院 固定金額）是否已匯款給台北。
-    已匯款＝行銷總表第 74 列有日期，或台北富邦更新已有同批分錄。"""
+    """每月 10 日盤點：各區（台中／桃園／新竹 行銷費用總表；高雄／學院 固定金額）是否已匯款給台北、分錄是否寫好。
+    已匯款＝行銷總表第 74 列有日期，或台北富邦更新已有同批分錄。
+    2026-12-01 Jenny：已匯款但財報分錄沒寫完的不能算完成，要能只補寫分錄（entries_only，不再匯款）。"""
     preview = preview_fixed_expenses(period, "全區")
     result = []
     for plan in preview.get("plans") or []:
         mark = str(plan.get("transfer_mark") or "").strip()
-        posted = ""
-        if not mark:
-            try:
-                assert_plan_not_posted(plan)
-            except ValueError:
-                posted = "財報已有分錄"
+        try:
+            missing = missing_entry_count(plan)
+        except Exception as exc:
+            missing, err = -1, str(exc)[:60]
+        planned = len(plan["taipei_rows"]) + (len(plan["area_rows"]) if plan.get("report_area") else 0)
+        posted_any = 0 <= missing < planned
+        if missing < 0:
+            done, entries_only, detail = bool(mark), False, (mark or "待匯款") + f"（財報讀取失敗：{err}）"
+        elif missing == 0:
+            done, entries_only, detail = True, False, mark or "財報已有分錄"
+        elif mark:
+            done, entries_only, detail = False, True, f"已匯 {mark}，待寫分錄 {missing} 列"
+        elif posted_any:  # 財報已有部分分錄＝已匯過，只補分錄不再匯款
+            done, entries_only, detail = False, True, f"財報部分分錄，待補 {missing} 列"
+        else:
+            done, entries_only, detail = False, False, "待匯款"
         result.append({"area": plan["area"], "total": int(plan["total"]), "memo": plan.get("memo", ""),
                        "fixed": bool(plan.get("fixed_amount")), "self_remit": bool(plan.get("self_remit")),
-                       "done": bool(mark or posted),
-                       "detail": mark or posted or "待匯款", "plan": plan})
+                       "entries_only": entries_only, "done": done, "detail": detail, "plan": plan})
     for area in preview.get("skipped_areas") or []:
-        result.append({"area": area, "total": 0, "memo": "", "fixed": False, "self_remit": False, "done": True,
-                       "detail": "第72列沒有金額", "plan": None})
+        result.append({"area": area, "total": 0, "memo": "", "fixed": False, "self_remit": False,
+                       "entries_only": False, "done": True, "detail": "第72列沒有金額", "plan": None})
     return result
 
 
