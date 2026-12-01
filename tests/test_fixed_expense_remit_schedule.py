@@ -2,28 +2,28 @@ from datetime import date
 
 from tools.finance_management import fixed_expense_transfer, taichung_fixed_expense
 from tools.scheduled_finance import runner
-from tools.scheduling import schedule_settings
 from tools import local_agent_queue
 
 
-def test_schedule_skips_kaohsiung(monkeypatch):
-    status = [
-        {"area": "台中", "total": 10000, "memo": "", "fixed": False, "self_remit": False, "done": False, "detail": "待匯款"},
-        {"area": "高雄", "total": 40000, "memo": "", "fixed": True, "self_remit": False, "done": False, "detail": "待匯款"},
-    ]
-    periods = []
-    monkeypatch.setattr(fixed_expense_transfer, "remit_status", lambda period: periods.append(period) or status)
+def test_schedule_writes_fixed_entries_and_only_reminds_remit(monkeypatch):
+    """2026-12-02 Jenny：10 日 10:00 排程不排富邦匯款（要在 Tools App 勾選），高雄及學院直接寫台北財報分錄。"""
+    from tools.finance_management import month_start_check as chk
+
+    def rows(todo):
+        return [chk.make_row("fixed_remit", "各區固定費用", {a: (chk.FAIL, f"{a} 待匯款") for a in todo},
+                             "fixed_remit", required=tuple(todo))]
+    calls = iter([rows(["台中", "高雄"]), rows(["台中"])])
+    monkeypatch.setattr(chk, "collect_mid_rows", lambda day, log=None: next(calls))
+    entries = []
+    monkeypatch.setattr(chk, "run_fixed_amount_entries",
+                        lambda row, period, messages, runner=None: entries.append((period, row["todo"])))
     monkeypatch.setattr(taichung_fixed_expense, "taichung_status", lambda period: {"applicable": False, "missing": []})
-    monkeypatch.setattr(schedule_settings, "get_mode", lambda key, default: schedule_settings.MODE_QUEUE)
-    queued, months = [], []
-    monkeypatch.setattr(local_agent_queue, "create_task",
-                        lambda action, params, created_by="": queued.append(params["area"]) or months.append(params["month"]) or {"task_id": "T"})
+    monkeypatch.setattr(local_agent_queue, "create_task", lambda *a, **k: (_ for _ in ()).throw(AssertionError("不該排入")))
     reminders = []
     monkeypatch.setattr(runner, "remind", lambda title, body, prefix: reminders.append(body))
     assert runner.run_fixed_expense_remit(date(2026, 11, 10)) == 0
-    assert queued == ["台中"]
-    assert periods == ["202610"] and months == ["202610"]  # 記帳 11 月 → 費用月份 10 月那欄
-    assert "高雄" not in reminders[0]
+    assert entries == [("202610", ["台中", "高雄"])]
+    assert "台中 待匯款" in reminders[0] and "勾選「富邦匯款」" in reminders[0]
 
 
 def test_agent_command_allow_posted():
@@ -57,7 +57,6 @@ def test_schedule_does_not_bank_entries_only(monkeypatch):
                "entries_only": True, "done": False, "detail": "已匯，待寫分錄"}]
     monkeypatch.setattr(fixed_expense_transfer, "remit_status", lambda period: status)
     monkeypatch.setattr(taichung_fixed_expense, "taichung_status", lambda period: {"applicable": False, "missing": []})
-    monkeypatch.setattr(schedule_settings, "get_mode", lambda key, default: schedule_settings.MODE_QUEUE)
     queued = []
     monkeypatch.setattr(local_agent_queue, "create_task", lambda *a, **k: queued.append(a) or {"task_id": "T"})
     monkeypatch.setattr(runner, "remind", lambda title, body, prefix: None)

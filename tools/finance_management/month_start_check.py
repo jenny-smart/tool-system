@@ -872,8 +872,11 @@ def _update_invoice_here(kind: str, area: str, period: str) -> int:
 
 
 def run_rows(rows: list[dict], day: date, create_task, log: Callable[[str], None] = print,
-             created_by: str = "月初整合執行", runners: Optional[dict] = None) -> list[str]:
-    """執行勾選的列（只做沒完成的地區）。runners 可替換執行函式（測試用）。回傳結果訊息。"""
+             created_by: str = "月初整合執行", runners: Optional[dict] = None,
+             options: Optional[dict] = None) -> list[str]:
+    """執行勾選的列（只做沒完成的地區）。runners 可替換執行函式（測試用）。回傳結果訊息。
+    options["remit"]：各區固定費用要不要排入台中／桃園／新竹富邦匯款（預設不排，2026-12-02 Jenny）。"""
+    options = options or {}
     from tools.finance_management import month_start_batch as msb
 
     runners = runners or {}
@@ -960,7 +963,11 @@ def run_rows(rows: list[dict], day: date, create_task, log: Callable[[str], None
                     else:
                         messages.append(f"❌ {row['label']}／{area}／{name}：{str(exc)[:200]}")
     remit_row = by_key.get("fixed_remit")
-    for area in [a for a in (remit_row or {}).get("todo", []) if a in REMIT_AREAS]:
+    remit_areas = [a for a in (remit_row or {}).get("todo", []) if a in REMIT_AREAS]
+    if remit_areas and not options.get("remit"):
+        messages.append(f"ℹ️ 各區固定費用／{'、'.join(remit_areas)}：沒有勾選「富邦匯款」，這次不匯款")
+        remit_areas = []
+    for area in remit_areas:
         if remit_row.get("remit", {}).get(area, {}).get("entries_only"):
             messages.append(f"ℹ️ 各區固定費用／{area}：已匯款只缺分錄，請到【財報】各區固定費用匯款補寫")
             continue

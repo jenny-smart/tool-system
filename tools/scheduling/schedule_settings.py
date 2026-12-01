@@ -173,7 +173,6 @@ FUNCTIONS: dict[str, tuple[str, object]] = {
     "cash_gap_check": ("scheduled_finance.yml", {"target": "cash_gap_check"}),
     "cash_gap_followup": ("scheduled_finance.yml", {"target": "cash_gap_followup"}),
     "month_start_check": ("scheduled_finance.yml", {"target": "month_start_check"}),
-    "month_mid_check": ("scheduled_finance.yml", {"target": "month_mid_check"}),
     "accounting_reminder": ("scheduled_finance.yml", {"target": "accounting_reminder"}),
     "mof_serial": ("scheduled_finance.yml", {"target": "mof_serial"}),
     "mof_serial_check": ("scheduled_finance.yml", {"target": "mof_serial_check"}),
@@ -298,13 +297,11 @@ DEFAULT_ROWS: list[list] = [
      MODE_DIRECT, ""],
     [True, "cash_gap_followup", "現金缺口補算（上游有新數字就重算）＋未完成提醒", "09:00", "每月", "2-10", "照跑",
      MODE_DIRECT, "缺的項目每天提醒到 10 日"],
-    [True, "fixed_expense_mail", "台北固定費用查信（AWS／震旦／眾點／台灣連線）", "09:00", "每月", "5,8,10", "提前",
+    [True, "fixed_expense_mail", "【整合執行】台北固定費用（眾點／震旦行／Amazon＋台灣連線查信）", "09:00", "每月", "5,8,10", "提前",
      MODE_DIRECT, ""],
-    # 2026-12-02 Jenny：月初只留辦公室租金／管理費，其餘固定費用放到每月 5 日／10 日
-    [True, "month_mid_check", "【整合執行】台北固定費用（眾點／震旦行／Amazon）＋各區固定費用（高雄及學院分錄）", "09:30",
-     "每月", "5,10", "提前", MODE_DIRECT, "期別＝上個月；查信、高雄／學院分錄自動做，各區匯款由 fixed_expense_remit 10 日排入；10 日還沒完成就提醒"],
-    [True, "fixed_expense_remit", "【整合執行】各區固定費用匯款（台中／桃園／新竹／學院＋台中請款，不含高雄）", "04:00", "每月", "10", "提前",
-     MODE_QUEUE, "排程不跑高雄（2026-11-09）；排入 Mac，在富邦核對後按確認。學院 47911 自己轉帳，只提醒寫台北分錄"],
+    # 2026-12-02 Jenny：不在凌晨跑、匯款要在 Tools App 勾選才排入
+    [True, "fixed_expense_remit", "【整合執行】各區固定費用（高雄及學院分錄＋台中／桃園／新竹匯款提醒）", "10:00", "每月", "10", "提前",
+     MODE_DIRECT, "期別＝上個月；高雄及學院期別單月自動寫台北財報分錄；台中／桃園／新竹待匯款只提醒，到 Tools App 勾選富邦匯款"],
     [True, "accounting_reminder", "會計事務所費用確認提醒", "10:00", "單月", "10", "提前", MODE_DIRECT, ""],
     # 2026-11-20 Jenny：改成每雙月 18 日執行（原雙月 20 日；11-11 曾在排程設定改成每月）
     [True, "mof_serial", "【鯨躍發票】財政部字軌下載＋匯入＋配號（下一期）", "10:00", "雙月", "18", "提前", MODE_QUEUE,
@@ -631,6 +628,13 @@ OUTDATED_DEFAULTS = {
 }
 
 
+# 程式改了預設時間、Sheet 裡還是舊預設時間的列 → 換成新預設（名稱、時間、模式、說明一起換）。功能代號: 舊 D 時間
+OUTDATED_TIMES = {
+    # 2026-12-02 Jenny：各區固定費用不在凌晨 4 點跑，匯款要在 Tools App 勾選才排入
+    "fixed_expense_remit": "04:00",
+}
+
+
 def _upgrade_outdated_rows(service, spreadsheet_id: str, rows: list[list], log: Callable[[str], None]) -> None:
     """rows＝B2:G 的值（會就地改成新功能代號，讓後面補列時不重複）。"""
     defaults = {row[1]: row for row in DEFAULT_ROWS}
@@ -638,6 +642,12 @@ def _upgrade_outdated_rows(service, spreadsheet_id: str, rows: list[list], log: 
     for offset, row in enumerate(rows):
         cells = [str(c).strip() for c in row] + [""] * (6 - len(row))
         key = cells[0]
+        if key in OUTDATED_TIMES and cells[2] == OUTDATED_TIMES[key] and key in defaults:
+            row_no = offset + 2
+            new = defaults[key]
+            data.append({"range": f"'{SHEET_NAME}'!C{row_no}:D{row_no}", "values": [new[2:4]]})
+            data.append({"range": f"'{SHEET_NAME}'!H{row_no}:I{row_no}", "values": [new[7:9]]})
+            log(f"「{SHEET_NAME}」第 {row_no} 列 {key} 時間改成新預設：{new[3]}（{new[7]}）")
         if key not in OUTDATED_DEFAULTS:
             continue
         old_days, old_holiday, new_key = OUTDATED_DEFAULTS[key]
