@@ -47,7 +47,7 @@ def run(area: str, period8: str, cdp_url: str = DEFAULT_CDP_URL) -> int:
 
     with tempfile.TemporaryDirectory(prefix="ei_prize_update_") as temp_dir, sync_playwright() as playwright, ExitStack() as cleanup:
         _browser, context = connect_existing_chrome(playwright, cdp_url)
-        from tools.invoice_center.ei_session import logout_quietly, open_ei_page
+        from tools.common.site_login.cetustek import logout_quietly, open_ei_page
 
         active_page, reused = open_ei_page(context, area, accounts)
         cleanup.callback(logout_quietly, active_page, area)  # 做完一律登出

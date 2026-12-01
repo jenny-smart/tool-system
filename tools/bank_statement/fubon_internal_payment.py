@@ -21,7 +21,8 @@ from playwright.sync_api import sync_playwright
 
 from tools.bank_statement import fubon_deposit_refund, fubon_payment_request, fubon_supply_purchase
 from tools.bank_statement.accounts import DEFAULT_ACCOUNTS_FILE, load_account
-from tools.bank_statement.fubon_agent import ensure_login, logout_quietly, run_download, report_query_start
+from tools.bank_statement.fubon_agent import run_download, report_query_start
+from tools.common.site_login.fubon import ensure_login, logout_quietly
 from tools.invoice_center.chrome_cdp import DEFAULT_CDP_URL, connect_existing_chrome
 
 

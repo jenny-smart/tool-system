@@ -8,6 +8,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from tools.bank_statement.accounts import DEFAULT_ACCOUNTS_FILE, load_account
+from tools.common.site_login.yuanta import ensure_login as wait_for_yuanta_login
 from tools.bank_statement.native_yuanta import (
     YUANTA_HOST,
     YUANTA_URL,
@@ -15,7 +16,6 @@ from tools.bank_statement.native_yuanta import (
     configure_yuanta_query,
     logout_yuanta,
     open_yuanta_statement_menu,
-    wait_for_yuanta_login,
     wait_for_yuanta_statement,
 )
 from tools.bank_statement.sheet_filter import (

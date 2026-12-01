@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 
 agent = pytest.importorskip("tools.bank_statement.fubon_agent")
+fubon_login = pytest.importorskip("tools.common.site_login.fubon")
 from tools.bank_statement.accounts import BankAccount  # noqa: E402
 
 TAIPEI = BankAccount(bank="fubon", area="台北", login_id="x", user_code="y", password="z", bank_account="00709120003320")
@@ -50,7 +51,7 @@ def test_logs_out_and_logs_in_again_when_other_area_is_logged_in(monkeypatch):
     monkeypatch.setattr(agent, "verify_logged_in_account", lambda c, p, a: next(results))
     logout = MagicMock()
     monkeypatch.setattr(agent, "logout_and_close", logout)
-    monkeypatch.setattr(agent, "fill_fubon", lambda p, a: p)
+    monkeypatch.setattr(fubon_login, "prefill", lambda p, a: p)  # 登入預填改走 site_login.fubon
     monkeypatch.setattr(agent, "wait_fubon_login", lambda c, p: p)
     assert agent.ensure_login(context, TAICHUNG) is new
     logout.assert_called_once_with(context, old)
@@ -63,7 +64,7 @@ def test_stops_when_login_is_not_this_area(monkeypatch):
     monkeypatch.setattr(agent, "existing_page", lambda c: None)
     monkeypatch.setattr(agent, "is_fubon_logged_in", lambda p: False)
     monkeypatch.setattr(agent, "verify_logged_in_account", lambda c, p, a: (False, p))
-    monkeypatch.setattr(agent, "fill_fubon", lambda p, a: p)
+    monkeypatch.setattr(fubon_login, "prefill", lambda p, a: p)  # 登入預填改走 site_login.fubon
     monkeypatch.setattr(agent, "wait_fubon_login", lambda c, p: p)
     with pytest.raises(RuntimeError, match="找不到台中帳號"):
         agent.ensure_login(context, TAICHUNG)

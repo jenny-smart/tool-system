@@ -18,13 +18,11 @@ from tools.invoice_center.chrome_cdp import (
     connect_existing_chrome,
     find_existing_page,
 )
+from tools.common.site_login.newebpay import LOGIN_URL, login, logout
 from tools.newebpay.download_reports import (
     DEFAULT_ACCOUNTS_FILE,
-    LOGIN_URL,
     click_search,
     load_accounts,
-    login,
-    logout,
     select_merchant,
 )
 from tools.newebpay.express_payment_data import (

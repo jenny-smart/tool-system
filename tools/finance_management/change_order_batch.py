@@ -1022,7 +1022,7 @@ def run_plan(plan: list[dict], log: Callable[[str], None] = print, cdp_url: str 
     import os
     from contextlib import contextmanager
 
-    KEEP_LOGIN_ENV = "CETUSTEK_KEEP_LOGIN"  # 同 tools.invoice_center.ei_session.KEEP_LOGIN_ENV
+    KEEP_LOGIN_ENV = "CETUSTEK_KEEP_LOGIN"  # 同 tools.common.site_login.cetustek.KEEP_LOGIN_ENV
 
     @contextmanager
     def keep_login():

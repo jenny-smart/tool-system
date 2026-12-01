@@ -4,8 +4,8 @@ import argparse
 from pathlib import Path
 
 from tools.bank_statement.accounts import DEFAULT_ACCOUNTS_FILE, load_account
-from tools.bank_statement.native_chrome import wait_for_manual_login
-from tools.bank_statement.native_yuanta import wait_for_yuanta_login
+from tools.common.site_login.fubon import native_login as wait_for_manual_login
+from tools.common.site_login.yuanta import ensure_login as wait_for_yuanta_login
 
 
 def parse_args() -> argparse.Namespace:

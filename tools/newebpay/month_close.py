@@ -47,6 +47,7 @@ def main(argv=None) -> int:
 
     from tools.common.contractor_upload import upload_period_files
     from tools.invoice_center.chrome_cdp import DEFAULT_CDP_URL, connect_existing_chrome, find_existing_page
+    from tools.common.site_login import newebpay as newebpay_login
     from tools.newebpay import download_reports as dr
     from tools.newebpay import invoice_amounts as ia
 
@@ -97,7 +98,7 @@ def main(argv=None) -> int:
             for account in accounts:
                 print(f"\n===== {account.area} =====", flush=True)
                 try:
-                    messages = dr.login(page, account)
+                    messages = newebpay_login.login(page, account)
                 except Exception as exc:
                     if do_download:
                         download_failures.append(f"{account.area}: 登入失敗 {exc}")
@@ -165,7 +166,7 @@ def main(argv=None) -> int:
                             except ab.SessionExpired:
                                 # 沿用的登入狀態已過期（2026-11-01 台北）：重新登入一次再查
                                 print(f"[{account.area}] 藍新登入已過期，請重新輸入驗證碼登入")
-                                messages = dr.login(page, account)
+                                messages = newebpay_login.login(page, account)
                                 found = ab.query_balance(page, period)
                             if found:
                                 balances[account.area] = found
@@ -177,7 +178,7 @@ def main(argv=None) -> int:
                             print(f"[{account.area}] 藍新帳務查詢失敗：{exc}", file=sys.stderr)
                 finally:
                     try:
-                        dr.logout(page, account.area)
+                        newebpay_login.logout(page, account.area)
                     except Exception as exc:
                         print(f"[{account.area}] 登出失敗：{exc}", file=sys.stderr)
         finally:

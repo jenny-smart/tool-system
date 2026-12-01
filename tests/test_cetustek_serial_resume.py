@@ -1,11 +1,11 @@
-"""字軌匯入配號：接續目前畫面，交給共用的 ei_session.open_ei_page。"""
+"""字軌匯入配號：接續目前畫面，交給共用的 site_login.cetustek.open_ei_page。"""
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
 cetustek_serial = pytest.importorskip("tools.invoice_center.cetustek_serial")
-ei_session = pytest.importorskip("tools.invoice_center.ei_session")
+ei_session = pytest.importorskip("tools.common.site_login.cetustek")
 
 
 def _real():

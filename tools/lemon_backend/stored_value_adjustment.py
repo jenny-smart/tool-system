@@ -74,30 +74,11 @@ def _click_text(page: Page, *labels: str, timeout: int = 15_000) -> None:
 
 
 def _login(page: Page, area: str) -> None:
+    """瀏覽器登入這區後台（共用 tools/common/site_login/lemon_backend）。"""
+    from tools.common.site_login.lemon_backend import login_page
+
     credentials = get_credentials(area)
-    page.goto(f"{BASE_URL}/login", wait_until="domcontentloaded", timeout=60_000)
-    if "/login" not in page.url:
-        # 不沿用其他區域的登入狀態。
-        logout_links = page.locator('a[href*="logout"]')
-        logout_href = logout_links.first.get_attribute("href") if logout_links.count() else ""
-        page.goto(logout_href or f"{BASE_URL}/logout", wait_until="domcontentloaded")
-        page.goto(f"{BASE_URL}/login", wait_until="domcontentloaded")
-    if "/login" not in page.url:
-        raise RuntimeError("無法登出目前後台帳號，已停止以避免操作錯誤區域")
-    email = _first_visible(page, ('input[name="email"]', 'input[type="email"]'))
-    password = _first_visible(page, ('input[name="password"]', 'input[type="password"]'))
-    if email is None or password is None:
-        raise RuntimeError("後台登入頁缺少帳號或密碼欄位")
-    email.fill(credentials.email)
-    password.fill(credentials.password)
-    submit = _first_visible(page, ('button[type="submit"]', 'input[type="submit"]'))
-    if submit is None:
-        raise RuntimeError("後台登入頁找不到登入按鈕")
-    submit.click()
-    page.wait_for_load_state("domcontentloaded")
-    page.goto(f"{BASE_URL}/purchase", wait_until="domcontentloaded", timeout=60_000)
-    if "/login" in page.url:
-        raise RuntimeError(f"{area}後台登入失敗")
+    login_page(page, credentials.email, credentials.password, base_url=BASE_URL, area=area)
 
 
 def _open_history(page: Page, order_no: str) -> Page:

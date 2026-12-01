@@ -133,111 +133,11 @@ def first_visible(page: Page, selectors: tuple[str, ...], label: str, timeout_ms
     raise RuntimeError(f"找不到可見的{label}")
 
 
-def fill_enterprise_login(page: Page, account: AreaAccount) -> None:
-    # 藍新同時保留桌機／行動版登入分頁，第一個相符元素可能是隱藏的。
-    # 必須點實際可見的「企業會員登入」，不可直接使用 locator.first。
-    enterprise_tab = first_visible(
-        page,
-        (
-            'a[href="#com_login"]',
-            '[data-target="#com_login"]',
-            'a:has-text("企業會員登入")',
-        ),
-        "企業會員登入分頁",
-    )
-    enterprise_tab.click()
-
-    company_id = first_visible(page, ("#com_login .MoComUbn", ".MoComUbn"), "公司統編欄位")
-    login_id = first_visible(page, ("#com_login .MoComId", ".MoComId"), "企業帳號欄位")
-    password = first_visible(page, ("#com_login .MoComPwd", ".MoComPwd"), "企業密碼欄位")
-    company_id.fill(account.company_id)
-    login_id.fill(account.account)
-    password.fill(account.password)
-
-
 def login(page: Page, account: AreaAccount) -> None:
-    messages: list[str] = []
-    needs_relogin = False
+    """登入這區藍新（共用 tools/common/site_login/newebpay）。"""
+    from tools.common.site_login.newebpay import login as newebpay_login
 
-    def handle_dialog(dialog: object) -> None:
-        nonlocal needs_relogin
-        message = str(getattr(dialog, "message", "")).strip()
-        if message:
-            messages.append(message)
-            print(f"[{account.area}] 藍新訊息：{message}", file=sys.stderr)
-            if "MEM50012" in message or "登入已失效" in message:
-                needs_relogin = True
-        accept_dialog(dialog)
-
-    from tools.newebpay.download_reports import (
-        LOGIN_WAIT_SECONDS, accept_dialog, check_member_after_login, is_expected_member, logged_in_member,
-        replace_listener,
-    )
-
-    replace_listener(page, "dialog", handle_dialog)
-
-    if "newebpay.com" in page.url and "/main/login_center/single_login" not in page.url:
-        # 接續目前畫面：已登入這區帳號就不用再輸入驗證碼
-        if is_expected_member(page, account):
-            print(f"[{account.area}] 沿用目前藍新登入狀態（{account.account}）。")
-            return
-        print(f"[{account.area}] 目前登入的藍新帳號（{logged_in_member(page, 1_000) or '讀不到'}）不是{account.area}，先登出再登入。")
-        logout(page, account.area)
-    page.goto(LOGIN_URL, wait_until="domcontentloaded")
-    fill_enterprise_login(page, account)
-    from tools.invoice_center.chrome_cdp import focus_login_page
-
-    focus_login_page(page, ("newebpay.com",))  # 只留這一個藍新視窗並拉到最前面
-    print(f"\n[{account.area}] 帳密已填入，請在最前面的藍新視窗輸入驗證碼並按企業會員登入。")
-
-    deadline = time.monotonic() + LOGIN_WAIT_SECONDS
-    unexpected_page_since: float | None = None
-    while time.monotonic() < deadline:
-        # 失效訊息的優先度高於網址；藍新可能先短暫進後台，再彈出 MEM50012。
-        if needs_relogin:
-            if "/main/login_center/single_login" not in page.url:
-                page.goto(LOGIN_URL, wait_until="domcontentloaded")
-            fill_enterprise_login(page, account)
-            needs_relogin = False
-            print(f"[{account.area}] 舊登入已失效，帳密已重新填入；請輸入新的驗證碼並再次登入。")
-            page.wait_for_timeout(500)
-            continue
-
-        # 只有真正進入會員後台才算成功；首頁或錯誤頁不能視為已登入。
-        if any(path in page.url for path in ("/sale/", "/invoice/", "/payment/")):
-            page.wait_for_timeout(500)
-            if needs_relogin:
-                continue
-            check_member_after_login(page, account)
-            return
-
-        if "/main/login_center/single_login" not in page.url:
-            if unexpected_page_since is None:
-                unexpected_page_since = time.monotonic()
-            elif time.monotonic() - unexpected_page_since >= 2:
-                page.goto(LOGIN_URL, wait_until="domcontentloaded")
-                fill_enterprise_login(page, account)
-                unexpected_page_since = None
-                print(f"[{account.area}] 尚未成功進入後台，已回登入頁；請輸入新的驗證碼。")
-                continue
-        else:
-            unexpected_page_since = None
-
-        try:
-            company_id = first_visible(
-                page,
-                ("#com_login .MoComUbn", ".MoComUbn"),
-                "公司統編欄位",
-                timeout_ms=500,
-            )
-        except RuntimeError:
-            company_id = None
-        if company_id is not None and not company_id.input_value().strip():
-            fill_enterprise_login(page, account)
-            print(f"[{account.area}] 已重新填入帳密，請輸入新的驗證碼。")
-        page.wait_for_timeout(500)
-    detail = f"；最後訊息：{messages[-1]}" if messages else ""
-    raise TimeoutError(f"{account.area} 等待登入逾時{detail}")
+    newebpay_login(page, account)
 
 
 def write_date(locator: object, value: str) -> None:
@@ -380,12 +280,9 @@ def parse_amount(value: str) -> int:
 
 
 def logout(page: Page, area: str) -> None:
-    page.goto(LOGOUT_URL, wait_until="domcontentloaded")
-    try:
-        page.wait_for_url("**/main/login_center/single_login**", timeout=30_000)
-    except Exception:
-        page.goto(LOGIN_URL, wait_until="domcontentloaded")
-    print(f"[{area}] 藍新已登出。")
+    from tools.common.site_login.newebpay import logout as newebpay_logout
+
+    newebpay_logout(page, area)
 
 
 def query_account(page: Page, account: AreaAccount, months: list[str], slow_mo: int) -> list[InvoiceAmount]:

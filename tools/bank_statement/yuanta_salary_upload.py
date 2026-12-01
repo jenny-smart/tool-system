@@ -22,8 +22,9 @@ from playwright.sync_api import sync_playwright
 
 from services.google_auth import get_drive_service
 from tools.bank_statement.accounts import DEFAULT_ACCOUNTS_FILE, load_account
-from tools.bank_statement.fubon_agent import ensure_login, run_download, report_query_start
-from tools.bank_statement.fubon_agent import logout_quietly as fubon_logout_quietly
+from tools.bank_statement.fubon_agent import run_download, report_query_start
+from tools.common.site_login.fubon import ensure_login
+from tools.common.site_login.fubon import logout_quietly as fubon_logout_quietly
 from tools.bank_statement.fubon_transfer_common import (
     choose_immediate_date,
     choose_saved_destination,
@@ -33,12 +34,12 @@ from tools.bank_statement.fubon_transfer_common import (
     transfer_page_stage,
     wait_user_completed_transfer,
 )
+from tools.common.site_login.yuanta import ensure_login as wait_for_yuanta_login
 from tools.bank_statement.native_yuanta import (
     YUANTA_HOST,
     YUANTA_URL,
     bind_yuanta_page,
     logout_yuanta_quietly,
-    wait_for_yuanta_login,
 )
 from tools.invoice_center.chrome_cdp import connect_existing_chrome
 from tools.invoice_center.invoice_archive import AREA_FOLDER_NAMES, MONTHLY_ROOT_FOLDER_ID

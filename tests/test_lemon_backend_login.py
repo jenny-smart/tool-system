@@ -54,7 +54,8 @@ def test_all_tool_system_backend_logins_use_shared_flow():
     files += ["services/backend_auth.py", "tools/lemon_backend/auth.py", "tools/service_management/stored_value.py"]
     for name in files:
         source = (root / name).read_text(encoding="utf-8")
-        assert "lemon_backend_login import login as backend_login" in source, name
+        # 2026-12-02：一律經由 tools/common/site_login/lemon_backend（五個網站登入的共用模組）
+        assert "site_login.lemon_backend import login as backend_login" in source, name
         assert 'find("input", {"name": "_token"})' not in source, name
 
 

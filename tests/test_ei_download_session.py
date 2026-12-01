@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from tools.invoice_center import ei_session as session
+from tools.common.site_login import cetustek as session
 
 
 @pytest.fixture

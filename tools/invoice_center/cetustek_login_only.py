@@ -147,7 +147,7 @@ def main() -> int:
     with sync_playwright() as playwright:
         _browser, context = connect_existing_chrome(playwright, args.cdp_url)
         print(f"瀏覽器：已連接現有 Chrome（{args.cdp_url}）")
-        from tools.invoice_center.ei_session import open_ei_page
+        from tools.common.site_login.cetustek import open_ei_page
 
         active_page, reused = open_ei_page(context, area, accounts)
         used_login_handler = not reused
@@ -159,7 +159,7 @@ def main() -> int:
         if used_login_handler:
             active_page = _clean_ei_page(context, active_page, credentials.userid)
 
-        from tools.invoice_center.ei_session import logout_quietly
+        from tools.common.site_login.cetustek import logout_quietly
 
         try:
             processed = process_pending_invoice_payloads(active_page, credentials.label)

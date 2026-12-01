@@ -10,7 +10,8 @@ from zoneinfo import ZoneInfo
 from playwright.sync_api import Page, sync_playwright
 
 from tools.bank_statement.accounts import DEFAULT_ACCOUNTS_FILE, load_account
-from tools.bank_statement.fubon_agent import ensure_login, logout_quietly, run_download, report_query_start
+from tools.bank_statement.fubon_agent import run_download, report_query_start
+from tools.common.site_login.fubon import ensure_login, logout_quietly
 from tools.bank_statement.fubon_supply_purchase_filter import merge_by_account, pending_supply_purchases, split_groups
 from tools.bank_statement.fubon_transfer_common import (
     SavedAccountNotFound,
