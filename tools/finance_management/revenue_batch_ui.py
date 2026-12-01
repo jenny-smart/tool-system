@@ -45,14 +45,24 @@ def render(log, username="", group="cash_flow"):
                             disabled=[c for c in table.columns if c != "執行"])
     selected = [(row, flag) for row, flag in zip(rows, edited["執行"]) if flag]
     signature = (period, tuple(areas), tuple((row["area"], row["step"]) for row, _flag in selected))
-    st.caption("勾選後先重新盤點確認；已在這段時間完成的項目會自動排除，不會重複執行。")
+    st.caption("勾選後先重新盤點確認；盤點時未完成、但這段時間已完成的項目會自動排除。"
+               "盤點時已是「完成」但手動勾選的項目，視為要重跑，會照樣執行。")
     if st.button(f"🔄 重新盤點並確認勾選的 {len(selected)} 項", disabled=not selected,
                  key=f"revenue_batch_precheck_{group}"):
         with st.spinner("執行前重新盤點中…"):
             refreshed = [r for r in batch._scan_steps(period, areas) if r["step"] in group_steps]
         wanted = set(signature[2])
-        pending = [row for row in refreshed if (row["area"], row["step"]) in wanted and not row["done"]]
-        newly_done = [row for row in refreshed if (row["area"], row["step"]) in wanted and row["done"]]
+        # 盤點時已完成仍勾選＝刻意重跑（例：⑫ 先前失敗，⑬ 搬入財報是 0 筆，要再跑一次）
+        rerun = {(row["area"], row["step"]) for row, _flag in selected if row["done"]}
+        pending, newly_done = [], []
+        for row in refreshed:
+            key = (row["area"], row["step"])
+            if key not in wanted:
+                continue
+            if row["done"] and key not in rerun:
+                newly_done.append(row)
+            else:
+                pending.append({**row, "rerun": key in rerun})
         st.session_state[confirm_key] = (signature, pending, newly_done)
     confirmation = st.session_state.get(confirm_key)
     if not confirmation or confirmation[0] != signature:
@@ -64,7 +74,8 @@ def render(log, username="", group="cash_flow"):
     if not pending:
         st.success("重新盤點後，勾選項目都已完成，沒有需要執行的功能。")
         return
-    st.warning("請再次確認要執行：\n" + "\n".join(f"- {row['area']}／{row['label']}" for row in pending))
+    st.warning("請再次確認要執行：\n" + "\n".join(
+        f"- {row['area']}／{row['label']}" + ("（已完成，重跑）" if row.get("rerun") else "") for row in pending))
     st.caption("確認後依編號順序執行；單一步驟失敗仍繼續下一步。")
     if st.button(f"▶️ 確認執行 {len(pending)} 項", key=f"revenue_batch_run_{group}", type="primary"):
         failures = []
