@@ -713,10 +713,13 @@ def main() -> int:
             else:
                 page.goto(LOGIN_URLS[args.bank], wait_until="domcontentloaded", timeout=60_000)
                 if args.bank == "fubon":
-                    page = fill_fubon(page, account)
+                    from tools.common.site_login import fubon as fubon_login
+
+                    page = fubon_login.prefill(page, account)
                 else:
-                    fill_yuanta(page, account)
-                print("帳密已預填，請在 Chrome 輸入圖形驗證碼並登入。")
+                    from tools.common.site_login import yuanta as yuanta_login
+
+                    yuanta_login.prefill(page, account)
             if args.bank == "fubon":
                 try:
                     page = wait_fubon_login(context, page)

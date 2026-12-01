@@ -6,6 +6,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from tools.bank_statement.accounts import DEFAULT_ACCOUNTS_FILE, load_account
+from tools.common.site_login.yuanta import ensure_login as wait_for_yuanta_login
 from tools.bank_statement.native_yuanta import (
     YUANTA_HOST,
     YUANTA_URL,
@@ -14,7 +15,6 @@ from tools.bank_statement.native_yuanta import (
     logout_yuanta,
     open_yuanta_salary_status,
     query_yuanta_salary_last_week,
-    wait_for_yuanta_login,
 )
 from tools.bank_statement.sheet_filter import sync_yuanta_salary_status
 from tools.invoice_center.chrome_cdp import connect_existing_chrome

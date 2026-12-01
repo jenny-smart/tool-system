@@ -70,7 +70,7 @@ def main() -> int:
         # 2/3 鯨躍匯入
         # 接續目前畫面：第二層已是這區帳號就直接匯入，不重跑第一層登入
         ei_page = cetustek_serial.ensure_ei_login(context, args.area)
-        from tools.invoice_center.ei_session import logout_quietly
+        from tools.common.site_login.cetustek import logout_quietly
         cleanup.callback(logout_quietly, ei_page, args.area)  # 匯入＋配號做完（或失敗）一律登出鯨躍第二層
         with tempfile.TemporaryDirectory(prefix="mof_serial_fetch_") as temp_dir:
             csv_path = cetustek_serial.fetch_mof_serial_csv(

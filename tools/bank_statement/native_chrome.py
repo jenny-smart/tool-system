@@ -160,7 +160,9 @@ def fill_fubon_login(account: object, timeout: float = 30.0) -> None:
             """
         )
         if result == "FILLED":
-            print("富邦帳密已由本機 JSON 預填；請輸入驗證碼並按『登入』。")
+            from tools.common.site_login import fubon as fubon_login
+
+            fubon_login.notify_native(account)
             return
         time.sleep(0.5)
     raise RuntimeError("找不到富邦登入欄位，無法預填帳密")

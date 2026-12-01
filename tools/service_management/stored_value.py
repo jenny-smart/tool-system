@@ -339,7 +339,7 @@ class _CsrfTokenParser(HTMLParser):
 
 def _login_backend_session(email: str, password: str, area_name: str) -> requests.Session:
     """登入檸檬後台（共用 tools/common/lemon_backend_login；程式結束時自動登出）。"""
-    from tools.common.lemon_backend_login import login as backend_login
+    from tools.common.site_login.lemon_backend import login as backend_login
 
     session = requests.Session()
     try:

@@ -170,7 +170,10 @@ def fill_yuanta_login(account: object, timeout: float = 30.0) -> None:
             '''
         )
         if result == "FILLED":
-            print("元大帳密已由本機 JSON 預填；請輸入圖形驗證碼並按『登入』。")
+            from tools.common.site_login import yuanta as yuanta_login
+
+            page = _YUANTA_PAGE if _YUANTA_CONTEXT is not None and _YUANTA_PAGE is not None else None
+            yuanta_login.notify_prefilled(account, page)
             return
         time.sleep(0.5)
     raise RuntimeError("找不到元大登入欄位，無法預填帳密")

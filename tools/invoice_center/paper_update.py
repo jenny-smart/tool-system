@@ -19,7 +19,7 @@ def download_paper(processor, area: str, month: str, cdp_url: str) -> None:
     start, end = month_range(month)
     with tempfile.TemporaryDirectory(prefix="ei_paper_") as temp_dir, sync_playwright() as playwright, ExitStack() as cleanup:
         _browser, context = connect_existing_chrome(playwright, cdp_url)
-        from tools.invoice_center.ei_session import logout_quietly, open_ei_page
+        from tools.common.site_login.cetustek import logout_quietly, open_ei_page
 
         page, _reused = open_ei_page(context, area, accounts)
         cleanup.callback(logout_quietly, page, area)  # 做完一律登出

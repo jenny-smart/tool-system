@@ -91,8 +91,8 @@ def find_ei_page(context) -> Page | None:
 
 
 def ensure_ei_login(context, area: str) -> Page:
-    """接續目前畫面登入這區鯨躍第二層（共用 ei_session.open_ei_page）。"""
-    from tools.invoice_center.ei_session import open_ei_page
+    """接續目前畫面登入這區鯨躍第二層（共用 site_login.cetustek.open_ei_page）。"""
+    from tools.common.site_login.cetustek import open_ei_page
 
     return open_ei_page(context, area, load_ei_accounts())[0]
 
@@ -338,7 +338,7 @@ def main() -> int:
             _browser, context = connect_existing_chrome(playwright, args.cdp_url)
             print(f"瀏覽器：已連接現有 Chrome（{args.cdp_url}）")
             page = ensure_ei_login(context, args.area)
-            from tools.invoice_center.ei_session import logout_quietly
+            from tools.common.site_login.cetustek import logout_quietly
             cleanup.callback(logout_quietly, page, args.area)  # 做完一律登出
 
             if args.action == "import":

@@ -47,13 +47,13 @@ from tools.scheduled_monthly.excel_preservation import (
 from tools.common.config_loader import load_monthly_config
 
 try:
-    from tools.common.lemon_backend_login import login as backend_login
+    from tools.common.site_login.lemon_backend import login as backend_login
 except ModuleNotFoundError:  # 直接以腳本執行（cd 到此資料夾再 python xxx.py）時
     import sys as _sys
     from pathlib import Path as _Path
 
     _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
-    from tools.common.lemon_backend_login import login as backend_login
+    from tools.common.site_login.lemon_backend import login as backend_login
 
 try:
     from tools.common.log_to_sheet import log_to_sheet

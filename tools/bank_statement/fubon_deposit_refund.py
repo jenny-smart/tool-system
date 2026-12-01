@@ -11,7 +11,8 @@ from googleapiclient.errors import HttpError
 from playwright.sync_api import Page, sync_playwright
 
 from tools.bank_statement.accounts import DEFAULT_ACCOUNTS_FILE, load_account
-from tools.bank_statement.fubon_agent import ensure_login, logout_quietly, run_download, report_query_start
+from tools.bank_statement.fubon_agent import run_download, report_query_start
+from tools.common.site_login.fubon import ensure_login, logout_quietly
 from tools.bank_statement.fubon_deposit_refund_filter import pending_deposit_refunds
 from tools.bank_statement.fubon_transfer_common import (
     choose_immediate_date,

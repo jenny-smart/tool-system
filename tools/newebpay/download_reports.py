@@ -5,7 +5,6 @@ import calendar
 import json
 import re
 import sys
-import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -20,11 +19,24 @@ from tools.invoice_center.chrome_cdp import (
 )
 
 
-BASE_URL = "https://www.newebpay.com"
-LOGIN_URL = f"{BASE_URL}/main/login_center/single_login"
+# 登入一律用共用模組（2026-12-02 Jenny）；這裡保留舊名稱給其他藍新程式 import
+from tools.common.site_login.newebpay import (  # noqa: E402,F401
+    BASE_URL,
+    LOGIN_URL,
+    LOGIN_WAIT_SECONDS,
+    accept_dialog,
+    check_member_after_login,
+    fill_enterprise_login,
+    is_expected_member,
+    logged_in_member,
+    login,
+    logout,
+    prepare_enterprise_login,
+    replace_listener,
+    visible_login_field,
+)
 PAYMENT_URL = f"{BASE_URL}/sale/Sell_center/search_transaction?count=1"
 REFUND_URL = f"{BASE_URL}/payment/Credit_finance/search_credit_close"
-LOGOUT_URL = f"{BASE_URL}/company/company_procedures/logout"
 DEFAULT_ACCOUNTS_FILE = Path.home() / "NewebPay account" / "newebpay_accounts.json"
 # 未指定 --output 時：先下載到暫存資料夾，再用 Drive API 上傳到
 # 「{YYYY}專員承攬服務費／{NN}.{地區}專員／{期別}」（不再依賴 Mac 的 Google Drive 同步資料夾）
@@ -128,42 +140,6 @@ def first_visible(page: Page, selectors: Iterable[str]) -> Locator:
             if item.is_visible():
                 return item
     raise RuntimeError("找不到下載按鈕；藍新頁面可能已改版")
-
-
-def visible_login_field(page: Page, selectors: Iterable[str]) -> Locator | None:
-    for selector in selectors:
-        locator = page.locator(selector)
-        for index in range(locator.count()):
-            item = locator.nth(index)
-            if item.is_visible():
-                return item
-    return None
-
-
-def prepare_enterprise_login(page: Page) -> tuple[Locator, Locator, Locator]:
-    page.goto(LOGIN_URL, wait_until="domcontentloaded")
-    deadline = time.monotonic() + 20
-    while time.monotonic() < deadline:
-        for selector in (
-            'a[href="#com_login"]',
-            '[data-target="#com_login"]',
-            'a:has-text("企業會員")',
-            'button:has-text("企業會員")',
-        ):
-            tab = visible_login_field(page, (selector,))
-            if tab is not None:
-                try:
-                    tab.click(timeout=2_000)
-                except Exception:
-                    pass
-                break
-        company_id = visible_login_field(page, ('.MoComUbn', 'input[name="LoginUBN"]'))
-        account = visible_login_field(page, ('.MoComId', 'input[name="LoginID"]'))
-        password = visible_login_field(page, ('.MoComPwd', 'input[name="LoginPWD"]'))
-        if company_id is not None and account is not None and password is not None:
-            return company_id, account, password
-        page.wait_for_timeout(300)
-    raise RuntimeError(f"找不到可見的企業會員登入欄位，頁面：{page.url}")
 
 
 def set_date(page: Page, names: Iterable[str], value: str, position: int) -> None:
@@ -270,125 +246,6 @@ def select_merchant(page: Page, account: AreaAccount) -> None:
             select.select_option(option.get_attribute("value") or "")
             return
     raise RuntimeError(f"商店選單找不到：{account.merchant_label}")
-
-
-def logged_in_member(page: Page, timeout_ms: int = 5_000) -> str:
-    """頁首「lemon25您好，您管理的公司為…」的會員帳號；讀不到回傳空字串。"""
-    deadline = time.monotonic() + timeout_ms / 1000
-    while True:
-        try:
-            match = re.search(r"([A-Za-z0-9_.@-]+)\s*您好", page.locator("body").inner_text(timeout=2_000))
-            if match:
-                return match.group(1)
-        except Exception:
-            pass
-        if time.monotonic() >= deadline:
-            return ""
-        page.wait_for_timeout(300)
-
-
-def is_expected_member(page: Page, account: AreaAccount) -> bool:
-    """登入中的會員帳號是否為這區（帳密檔 account）。"""
-    expected = str(account.account or "").strip().lower()
-    if not expected:
-        raise RuntimeError(f"藍新帳密檔的{account.area}尚未設定 account，無法確認登入的是哪一區")
-    return logged_in_member(page).strip().lower() == expected
-
-
-def check_member_after_login(page: Page, account: AreaAccount) -> None:
-    """登入後再確認一次是這區帳號，不是就停止（不在別區帳號下查詢或退款）。"""
-    if not is_expected_member(page, account):
-        raise RuntimeError(
-            f"藍新登入的會員帳號（{logged_in_member(page, 1_000) or '讀不到'}）不是{account.area}（{account.account}），已停止"
-        )
-    print(f"[{account.area}] 已確認登入的是{account.area}藍新帳號（{account.account}）。")
-
-
-def fill_enterprise_login(page: Page, account: AreaAccount) -> None:
-    company_id, account_field, password = prepare_enterprise_login(page)
-    company_id.fill(account.company_id)
-    account_field.fill(account.account)
-    password.fill(account.password)
-
-
-# 等人工輸入驗證碼的時間（秒）；原本 30 秒太短，人在電腦前也常來不及
-LOGIN_WAIT_SECONDS = 180
-
-_PAGE_LISTENERS: dict[int, dict[str, object]] = {}
-
-
-def replace_listener(page: Page, event: str, handler) -> None:
-    """同一個分頁同一種事件只留一個處理函式。
-    逐區登入共用同一個分頁時，舊地區的 dialog 處理函式若留著，會搶先按掉對話框，
-    後面的處理函式再按就丟「Cannot accept dialog which is already handled」，
-    新地區收不到「查無交易資料」之類的訊息而誤判逾時（2026-11-01 月初整合執行實際發生）。"""
-    listeners = _PAGE_LISTENERS.setdefault(id(page), {})
-    old = listeners.get(event)
-    if old is not None:
-        try:
-            page.remove_listener(event, old)
-        except Exception:
-            pass
-    page.on(event, handler)
-    listeners[event] = handler
-
-
-def accept_dialog(dialog: object) -> None:
-    try:
-        getattr(dialog, "accept")()
-    except Exception:
-        pass  # 已經被按掉了
-
-
-def login(page: Page, account: AreaAccount) -> list[str]:
-    login_messages: list[str] = []
-
-    def show_dialog(dialog: object) -> None:
-        message = str(getattr(dialog, "message", "")).strip()
-        if message:
-            login_messages.append(message)
-            print(f"\n[{account.area}] 藍新訊息：{message}", file=sys.stderr)
-        accept_dialog(dialog)
-
-    def show_login_response(response: object) -> None:
-        url = str(getattr(response, "url", ""))
-        if "company_login_check" in url:
-            print(f"[{account.area}] 藍新已接收登入資料（HTTP {getattr(response, 'status', '?')}）")
-
-    replace_listener(page, "dialog", show_dialog)
-    replace_listener(page, "response", show_login_response)
-    if "newebpay.com" in page.url and "/main/login_center/single_login" not in page.url:
-        if is_expected_member(page, account):
-            print(f"[{account.area}] 沿用目前藍新登入狀態（{account.account}）。")
-            return login_messages
-        print(f"[{account.area}] 目前登入的藍新帳號（{logged_in_member(page, 1_000) or '讀不到'}）不是{account.area}，先登出再登入。")
-        logout(page, account.area)
-    fill_enterprise_login(page, account)
-    from tools.invoice_center.chrome_cdp import focus_login_page
-
-    focus_login_page(page, ("newebpay.com",))  # 只留這一個藍新視窗並拉到最前面
-    print(f"\n[{account.area}] 企業帳密已預填（請在最前面的藍新視窗輸入驗證碼）。")
-    print("請直接在網頁輸入驗證碼，並點擊「企業會員登入」。")
-    print("若被退回登入頁，終端機會顯示藍新的錯誤訊息，並可重新輸入新驗證碼。")
-
-    deadline = time.monotonic() + LOGIN_WAIT_SECONDS
-    refilled_after_failure = False
-    while time.monotonic() < deadline:
-        if "/sale/Sell_center/search_transaction" in page.url:
-            check_member_after_login(page, account)
-            return login_messages
-        if "/main/login_center/single_login" in page.url:
-            company_id = visible_login_field(page, ('.MoComUbn', 'input[name="LoginUBN"]'))
-            if company_id is not None:
-                if not company_id.input_value().strip():
-                    fill_enterprise_login(page, account)
-                    if login_messages or refilled_after_failure:
-                        print(f"[{account.area}] 已重新填入企業帳密，請輸入網頁上的新驗證碼。")
-                    refilled_after_failure = True
-        page.wait_for_timeout(500)
-
-    detail = f"；最後訊息：{login_messages[-1]}" if login_messages else ""
-    raise RuntimeError(f"{account.area} 等待登入逾時，目前頁面：{page.url}{detail}")
 
 
 def no_transaction_data(messages: list[str], start_index: int) -> bool:
@@ -502,15 +359,6 @@ def download_refunds(
         ),
         target,
     )
-
-
-def logout(page: Page, area: str) -> None:
-    page.goto(LOGOUT_URL, wait_until="domcontentloaded")
-    try:
-        page.wait_for_url("**/main/login_center/single_login**", timeout=30_000)
-    except Exception:
-        page.goto(LOGIN_URL, wait_until="domcontentloaded")
-    print(f"[{area}] 藍新已登出。")
 
 
 def run_account(

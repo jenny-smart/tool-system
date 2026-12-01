@@ -30,8 +30,8 @@ def _visible(locator: Locator) -> Locator | None:
 
 
 def _login(context: object, area: str, accounts: dict) -> Page:
-    """接續目前畫面登入這區鯨躍第二層（共用 ei_session.open_ei_page）。"""
-    from tools.invoice_center.ei_session import open_ei_page
+    """接續目前畫面登入這區鯨躍第二層（共用 site_login.cetustek.open_ei_page）。"""
+    from tools.common.site_login.cetustek import open_ei_page
 
     return open_ei_page(context, area, accounts)[0]
 
@@ -377,7 +377,7 @@ def run(area: str, cdp_url: str, selected_rows: set[int]) -> int:
     with sync_playwright() as playwright, ExitStack() as cleanup:
         _browser, context = connect_existing_chrome(playwright, cdp_url)
         page = _login(context, area, accounts)
-        from tools.invoice_center.ei_session import logout_quietly
+        from tools.common.site_login.cetustek import logout_quietly
         cleanup.callback(logout_quietly, page, area)  # 做完一律登出
         _open_allowance(page)
         for item in rows:

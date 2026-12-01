@@ -189,6 +189,15 @@ def fill_if_present(page: Page, selector: str, value: str) -> None:
 LOGIN_WAIT_SECONDS = 180
 
 
+def _password_anchor(page: Page, selector: str):
+    """驗證碼欄位的定位基準（密碼欄位）；找不到就整頁找驗證碼欄位。"""
+    locator = page.locator(selector)
+    for index in range(locator.count()):
+        if locator.nth(index).is_visible():
+            return locator.nth(index)
+    return None
+
+
 def login_portal(page: Page, accounts: dict[str, Any]) -> None:
     install_dialog_log(page, "第一層")
     # 沿用目前 Chrome 的登入狀態；已登入時直接使用會員頁。
@@ -210,7 +219,10 @@ def login_portal(page: Page, accounts: dict[str, Any]) -> None:
 
     focus_login_page(page)  # 關掉空白分頁，把要輸入驗證碼的鯨躍視窗拉到最前面
     if company_id and password:
-        print("\n[第一層] 帳密已預填，請在最前面的鯨躍視窗輸入驗證碼並點擊「登入」。")
+        from tools.common.site_login.captcha import prompt_captcha
+
+        prompt_captcha(page, "鯨躍第一層", anchor=_password_anchor(page, "#txtpasswd"),
+                       message="帳密已預填，請輸入驗證碼並點擊「登入」")
     else:
         print("\n[第一層] 尚未設定入口帳密，請在網頁輸入統編、帳號、密碼、驗證碼並登入。")
         print("登入後可把 portal_company_id / portal_account / portal_password 加到帳密檔 common。")
@@ -287,7 +299,10 @@ def login_second(page: Page, credentials: EICredentials) -> None:
 
     # 只留這一個第二層（ei.com.tw）分頁並拉到最前面，避免開太多視窗不知道在哪個登入
     focus_login_page(page, ("ei.com.tw/InvoiceRent",))
-    print(f"[{credentials.label}] 第二層帳密已預填，請在最前面的鯨躍視窗輸入驗證碼並點擊「登入」。")
+    from tools.common.site_login.captcha import prompt_captcha
+
+    prompt_captcha(page, "鯨躍", credentials.label, anchor=_password_anchor(page, "#pwd"),
+                   message="第二層帳密已預填，請輸入驗證碼並點擊「登入」")
 
     deadline = time.monotonic() + LOGIN_WAIT_SECONDS
     last_message = ""
@@ -310,7 +325,9 @@ def login_second(page: Page, credentials: EICredentials) -> None:
         ):
             login_field.first.fill(credentials.userid)
             password_field.first.fill(credentials.password)
-            print(f"[{credentials.label}] 已重新填入帳密，請輸入新的網頁驗證碼。")
+            prompt_captcha(page, "鯨躍", credentials.label, anchor=_password_anchor(page, "#pwd"),
+                           message=f"登入未成功{('（' + last_message + '）') if last_message else ''}，"
+                                   "帳密已重新填入；請輸入新的驗證碼")
         page.wait_for_timeout(500)
     raise RuntimeError(f"{credentials.label} 第二層登入等待逾時，目前頁面：{page.url}；{last_message}")
 
@@ -647,7 +664,7 @@ def main() -> int:
                 print(f"\n開始處理：{credentials.label}")
                 ei_page = None
                 try:
-                    from tools.invoice_center.ei_session import prepare_download_session
+                    from tools.common.site_login.cetustek import prepare_download_session
 
                     portal_page, current_ei_page = find_invoice_pages(context)
                     portal_page, ei_page, reused_existing_ei = prepare_download_session(
@@ -736,7 +753,7 @@ def main() -> int:
                     failures.append(f"{credentials.label}: {exc}")
                     print(f"  失敗：{exc}", file=sys.stderr)
                     # 失敗也登出第二層，避免下一區或下次沿用到這區帳號
-                    from tools.invoice_center.ei_session import logout_quietly
+                    from tools.common.site_login.cetustek import logout_quietly
                     logout_quietly(ei_page, credentials.label)
         finally:
             if failures:

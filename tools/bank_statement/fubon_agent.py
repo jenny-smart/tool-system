@@ -14,7 +14,6 @@ from tools.bank_statement.open_login import (
     LOGIN_URLS,
     current_fubon_page,
     find_account_row,
-    fill_fubon,
     has_visible_text,
     is_fubon_logged_in,
     open_fubon_statement,
@@ -121,7 +120,9 @@ def ensure_login(context: BrowserContext, account: BankAccount) -> Page:
     for attempt in range(2):
         page.goto(LOGIN_URLS["fubon"], wait_until="domcontentloaded", timeout=30_000)
         try:
-            page = fill_fubon(page, account)
+            from tools.common.site_login import fubon as fubon_login
+
+            page = fubon_login.prefill(page, account)  # 游標在驗證碼欄位＋視窗拉到前面＋Mac 通知
             last_error = None
             break
         except Exception as exc:
@@ -133,7 +134,6 @@ def ensure_login(context: BrowserContext, account: BankAccount) -> Page:
                 page.wait_for_timeout(500)
     if last_error is not None:
         raise last_error
-    print("富邦帳密已預填，請在 Agent Chrome 輸入驗證碼並登入。")
     page = wait_fubon_login(context, page)
     matched, page = verify_logged_in_account(context, page, account)
     if not matched:

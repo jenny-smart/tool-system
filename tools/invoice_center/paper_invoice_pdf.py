@@ -338,7 +338,7 @@ def run(area: str, cdp_url: str, month: str, *, upload: bool = True) -> int:
         context.add_init_script("window.print = () => {};")
         print(f"瀏覽器：已連接現有 Chrome（{cdp_url}）")
         page = _login(context, area_key, accounts)
-        from tools.invoice_center.ei_session import logout_quietly
+        from tools.common.site_login.cetustek import logout_quietly
         cleanup.callback(logout_quietly, page, area_key)  # 做完一律登出
         generate_pdfs(context, page, area_label, yyyymm, processor)
     return 0
