@@ -31,7 +31,8 @@ def _how(row: dict) -> str:
             "fixed": "直接新增到請款記錄", "invoice_update": "讀 Drive 直接更新（沒有鯨躍檔就排入鯨躍下載）",
             "pdf": "排入本機 Agent（要鯨躍驗證碼）",
             "cetustek_download": "排入本機 Agent（全區下載、每區登入一次；下載完自動更新紙本／中獎、台中統編PDF）",
-            "fixed_remit": "排入富邦匯款（每月 10 日排程也會做，月初不提醒）",
+            "fixed_amount": "直接加入台北財報分錄（期別單月：當月＋次月）",
+            "fixed_mail": "查信後新增到請款記錄／台北（5／8／10 日排程也會查）",
             "agent": "排入本機 Agent（藍新收退款／發票／帳務勾哪個做哪個，每區登入一次）",
             "cash_gap": "同時勾「藍新發票」：等本機 Agent 查完藍新發票金額再算；沒勾：按執行就直接重算",
             "revenue_batch": "這裡直接補跑未完成地區；⑥–⑩與搬入營收總表＋財報分開執行",
@@ -121,7 +122,8 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
     for row in (r for r, flag in zip(rows, edited[RUN_COLUMN]) if flag and not r["runnable"]):
         st.caption(f"「{row['label']}」{'已完成' if row['done'] else '已排入或執行中'}，不會重複執行。")
     st.caption("執行順序：儲值金結算 → 儲值金預收 → 儲值金彙整 → 已退款 → 預收 → 財報營收⑥–⑩ → 搬入營收總表＋財報 → "
-               "固定費用 → 紙本／中獎更新 → 排入本機 Agent（各區固定費用、富邦／元大、台中PDF、藍新、鯨躍、現金缺口）。"
+               "固定費用 → 高雄及學院固定費用 → 台灣連線／震旦行／Amazon 查信 → 紙本／中獎更新 → "
+               "排入本機 Agent（富邦／元大、台中PDF、藍新、鯨躍、現金缺口）；各區固定費用 10 日再匯款。"
                "月排程與儲值金要幾分鐘，請勿關閉頁面。")
     if st.button(f"▶️ 執行勾選的 {len(selected)} 個功能", key=f"{prefix}_do", disabled=not selected):
         with st.spinner("執行中…"):

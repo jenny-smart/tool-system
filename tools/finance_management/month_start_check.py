@@ -65,7 +65,8 @@ ROW_ORDER = (
     "stored_value_settlement", "stored_value_prepaid", "vip_full_pipeline", "refund_report", "prepaid_report",
     "cetustek_download", "prize", "paper", "pdf",
     "newebpay_files", "newebpay_invoice", "newebpay_balance",
-    "revenue_cash_flow", "revenue_export", "fubon", "yuanta", "cash_gap", "fixed", "fixed_remit",
+    "revenue_cash_flow", "revenue_export", "fubon", "yuanta", "cash_gap",
+    "fixed", "fixed_mail", "fixed_remit", "fixed_amount",
 )
 DISPLAY_LABELS = {
     "refund_report": "已退款（每月限執行一次，除非手動執行）",
@@ -75,7 +76,7 @@ DISPLAY_LABELS = {
     "newebpay_files": "藍新收／退款",
     "fixed_remit": "各區固定費用",
 }
-REMIT_AREAS = ("台中", "桃園", "新竹", "高雄")  # 匯給台北的地區（學院不在表格欄位，寫在說明）
+REMIT_AREAS = ("台中", "桃園", "新竹")  # 讀行銷費用總表的地區（高雄／學院另一列）
 
 
 def order_rows(rows: list[dict]) -> list[dict]:
@@ -132,25 +133,62 @@ def merge_update_cells(paper: dict, prize: dict) -> dict[str, tuple[str, str]]:
 
 
 def fixed_remit_row(period: str, status, err: str = "") -> dict:
-    """各區固定費用匯款（費用月份＝期別＝記帳月份的上個月）：只顯示、不在月初提醒。"""
+    """各區固定費用（台中／桃園／新竹）：讀行銷費用總表期別那欄；10 日排程匯款並寫台北財報分錄，
+    月初只顯示、不執行、不提醒（2026-12-02 Jenny）。"""
     label = "各區固定費用"
+    note = f"讀行銷費用總表 {period[:4]}.{period[4:]} 那欄；10 日再匯款並加入台北財報分錄"
     if status is None:
-        return make_row("fixed_remit", label, _error_cells(err), "", required=REMIT_AREAS, remind=False)
+        return make_row("fixed_remit", label, _error_cells(err), "", required=REMIT_AREAS, remind=False, note=note)
     by_area = {s["area"]: s for s in status}
     cells = {}
     for area in AREAS:
         item = by_area.get(area)
         if area not in REMIT_AREAS or item is None:
-            cells[area] = (NA, "匯款給台北" if area == "台北" else "")
-        elif item["detail"] in ("第72列沒有金額", "雙月記帳才記（上月＋當月）"):
+            cells[area] = (NA, "")
+        elif item["detail"] == "第72列沒有金額":
             cells[area] = (NA, item["detail"])
         else:
             cells[area] = (OK if item["done"] else FAIL, item["detail"])
-    academy = by_area.get("學院")
-    note = "每月 10 日 04:00 排程匯款，月初不提醒" + (f"；學院：{academy['detail']}" if academy else "")
-    return make_row("fixed_remit", label, cells, "fixed_remit", required=REMIT_AREAS, note=note, remind=False,
-                    extra={"remit": {s["area"]: {"self_remit": s.get("self_remit"), "entries_only": s.get("entries_only")}
-                                     for s in status}})
+    return make_row("fixed_remit", label, cells, "", required=REMIT_AREAS, note=note, remind=False)
+
+
+def fixed_amount_row(period: str, status, err: str = "") -> dict:
+    """高雄及學院固定費用：期別單月時執行，加入台北財報分錄（當月＋次月，例 202611 記 2026/11、2026/12）。
+    學院不在表格欄位，顯示在「台北」欄（分錄寫在台北財報）。"""
+    label = "高雄及學院固定費用"
+    column = {"高雄": "高雄", "學院": "台北"}
+    if int(period[4:6]) % 2 == 0:
+        cells = {a: (NA, "期別雙月不記") if a in column.values() else (NA, "") for a in AREAS}
+        return make_row("fixed_amount", label, cells, "", required=(), note="期別單月才記（當月＋次月）")
+    if status is None:
+        return make_row("fixed_amount", label, _error_cells(err), "", required=tuple(column.values()))
+    by_area = {s["area"]: s for s in status}
+    cells = {a: (NA, "") for a in AREAS}
+    for area, col in column.items():
+        item = by_area.get(area)
+        if item is None:
+            cells[col] = (FAIL, f"{area}：沒有計畫")
+        else:
+            cells[col] = (OK if item["done"] else FAIL, f"{area}：{item['detail']}")
+    nxt = f"{int(period[:4]) + (period[4:] == '12')}{1 if period[4:] == '12' else int(period[4:]) + 1:02d}"
+    return make_row("fixed_amount", label, cells, "fixed_amount", required=tuple(column.values()),
+                    note=f"記 {period[:4]}/{period[4:]}、{nxt[:4]}/{nxt[4:]}；台北欄＝學院", extra={"columns": column})
+
+
+def fixed_mail_row(period: str, status, err: str = "") -> dict:
+    """固定費用（台灣連線／震旦行／Amazon）：加入請款記錄／台北期別月份（例 202611 記 2026.11）。
+    信件可能 1 日還沒到，5／8／10 日排程會再查信，所以月初不提醒。"""
+    label = "固定費用（台灣連線／震旦行／Amazon）"
+    if status is None:
+        return make_row("fixed_mail", label, _error_cells(err), "", required=("台北",), remind=False)
+    names = {"Amazon Web Services": "Amazon"}
+    missing = [names.get(k, k) for k, done in status.items() if not done]
+    cells = {a: (NA, "") for a in AREAS}
+    cells["台北"] = (FAIL, "未新增：" + "、".join(missing)) if missing else (OK, f"{period[:4]}.{period[4:]} 已新增")
+    return make_row("fixed_mail", label, cells, "fixed_mail", required=("台北",), remind=False,
+                    note="5／8／10 日排程也會查信", extra={"mail_items": [k for k, done in status.items() if not done]})
+
+
 # 排入的鐘點以主控表「排程設定」month_start_queue 的時間為準；讀不到時用這個（2026-11-11 排程設定是 09:00）
 MONTH_START_QUEUE_HOUR = 9
 
@@ -598,6 +636,15 @@ def collect_rows(day: date, log: Callable[[str], None] = print, readers: Optiona
 
     remit, err = read("各區固定費用匯款", readers.get("各區固定費用匯款", read_remit))
     rows.append(fixed_remit_row(period, remit, err))
+    rows.append(fixed_amount_row(period, remit, err))
+
+    def read_mail():
+        from tools.finance_management.taipei_fixed_expense import mail_status
+
+        return mail_status(period)
+
+    mail, err = read("台北查信", readers.get("台北查信", read_mail))
+    rows.append(fixed_mail_row(period, mail, err))
     ignore_values, err = read("月初檢查不提醒", lambda: _read_master(IGNORE_SHEET, "A:D"))
     if err and "Unable to parse range" not in err and "HttpError 400" not in err:  # 還沒存過設定＝沒有這個分頁
         log(f"⚠️ {err}")
@@ -886,15 +933,29 @@ def run_rows(rows: list[dict], day: date, create_task, log: Callable[[str], None
                         messages.append(f"ℹ️ {row['label']}／{area}／{name}：Drive 還沒有鯨躍檔，改排入鯨躍下載")
                     else:
                         messages.append(f"❌ {row['label']}／{area}／{name}：{str(exc)[:200]}")
-    remit_row = by_key.get("fixed_remit")
-    for area in (remit_row or {}).get("todo", []):
-        info = remit_row.get("remit", {}).get(area, {})
-        if info.get("self_remit") or info.get("entries_only"):
-            messages.append(f"ℹ️ 各區固定費用／{area}：只需補寫分錄，請到【財報】各區固定費用匯款處理")
-            continue
-        task = create_task("fubon.fixed_expense_transfer", {"area": area, "month": period,
-                                                            "cdp_url": "http://127.0.0.1:9222"}, created_by=created_by)
-        messages.append(f"✅ 各區固定費用／{area}：已排入富邦匯款（{task.get('task_id', '')}），請在富邦核對後按確認")
+    amount_row = by_key.get("fixed_amount")
+    if amount_row:
+        from tools.finance_management.fixed_expense_transfer import transfer_fixed_expenses
+
+        column_to_area = {col: area for area, col in amount_row.get("columns", {}).items()}
+        for col in amount_row["todo"]:
+            area = column_to_area.get(col, col)
+            try:
+                res = runners.get("fixed_amount", transfer_fixed_expenses)(period, area)
+                messages.append(f"✅ 高雄及學院固定費用／{area}：台北財報分錄新增 {res['statement_rows']} 列")
+            except Exception as exc:
+                messages.append(f"❌ 高雄及學院固定費用／{area}：{str(exc)[:200]}")
+    mail_row = by_key.get("fixed_mail")
+    if mail_row:
+        from tools.finance_management.taipei_fixed_expense import submit_taipei_fixed_expenses
+
+        try:
+            res = runners.get("fixed_mail", submit_taipei_fixed_expenses)(
+                period, run_type="月初整合執行", only=set(mail_row.get("mail_items") or []))
+            messages.append(f"✅ {mail_row['label']}：新增 {res['rows_added']} 筆" +
+                            (f"；⚠️ {'；'.join(res['errors'])}" if res.get("errors") else ""))
+        except Exception as exc:
+            messages.append(f"❌ {mail_row['label']}：{str(exc)[:200]}")
     for key in ("fubon", "yuanta"):
         row = by_key.get(key)
         for area in (row or {}).get("todo", []):
