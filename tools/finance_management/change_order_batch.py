@@ -86,6 +86,43 @@ def flow_missing(row: list, status: str) -> str:
         return f"{MISSING_FLOW_PREFIX}：回寫系統退款金流不得空白"
     return ""
 
+# 2026-12-02 Jenny：回寫檸檬後台前檢查要同步的欄位都有值（含 K 欄）；缺的列不回寫，列為未備妥。
+# 依回寫時的 B 欄狀態（見 memo_system.change_order.apply_sheet_row_to_form）：
+#   K 備註 → 加收／退款備註、財務備註；R → 加收／退款金流（另由 flow_missing 檢查）
+SYNC_COLUMN_LABELS = {
+    "K": "K 備註", "M": "M 收款時間", "N": "N 收款金額", "O": "O 發票號碼", "AA": "AA 發票開立時間",
+    "S": "S 退款金額", "AB": "AB 折讓單號碼", "AC": "AC 退款時間",
+}
+SYNC_REQUIRED = {
+    "待收款": ("K", "O", "AA"),                     # 未完成先回寫：已開發票的部分
+    "已收款": ("K", "M", "N", "O", "AA"),
+    "待扣儲值金": ("K", "M", "N"), "已扣儲值金": ("K", "M", "N"),
+    "待退款": ("K", "S"), "VIP待退券": ("K", "S"),  # 未完成先回寫：另需 AB 或 AC 其一（partial_sync_due）
+    "已退款": ("K", "S", "AB", "AC"), "VIP已退券": ("K", "S", "AB", "AC"),  # AB 只在有原發票（X）時要
+    "待返儲值金": ("K", "S", "AC"), "已返儲值金": ("K", "S", "AC"),
+    "已處理發票": ("K", "O"),
+}
+AMOUNT_COLUMNS = {"N", "S"}
+MISSING_SYNC_PREFIX = "回寫系統缺"
+
+
+def sync_missing(row: list, status: str) -> list[str]:
+    """回寫成 status 前要有值的欄位（含 K 欄）；回傳未備妥說明（空清單＝可以回寫）。"""
+    missing = []
+    if flow := flow_missing(row, status):
+        missing.append(flow)
+    required = list(SYNC_REQUIRED.get(status, ("K",)))
+    if "AB" in required and not _cell(row, "X"):
+        required.remove("AB")  # 沒有原發票（X）就不會有折讓單
+    if "儲值金" in _cell(row, "R"):
+        required = [col for col in required if col not in ("O", "AA")]  # 儲值金付款不開發票
+    empty = [SYNC_COLUMN_LABELS[col] for col in required
+             if not (_amount(_cell(row, col)) if col in AMOUNT_COLUMNS else _cell(row, col))]
+    if empty:
+        missing.append(f"{MISSING_SYNC_PREFIX}：{'、'.join(empty)}")
+    return missing
+
+
 # 動作 → (顯示名稱, 本機 Agent action)
 ACTIONS = {
     "invoice": ("開立發票", "cetustek.login"),
@@ -212,10 +249,12 @@ def partial_sync_due(row: list) -> bool:
 
 def _add_partial_sync(item: dict, row: list) -> None:
     """B 欄還沒完成的列一律留在盤點清單；已先回寫過的標示出來，完成後要再回寫，避免漏掉。"""
-    if partial_sync_due(row) and (missing := flow_missing(row, item["status"])):
-        if not any(m.startswith(MISSING_FLOW_PREFIX) for m in item["missing"]):
-            item["missing"].append(missing)
-        item["progress"].append("R 欄補上付款方式後才回寫目前進度")
+    if partial_sync_due(row) and (missing := sync_missing(row, item["status"])):
+        for message in missing:
+            prefix = MISSING_FLOW_PREFIX if message.startswith(MISSING_FLOW_PREFIX) else MISSING_SYNC_PREFIX
+            if not any(m.startswith(prefix) for m in item["missing"]):
+                item["missing"].append(message)
+        item["progress"].append("回寫欄位補齊後才回寫目前進度")
     elif partial_sync_due(row):
         item["actions"].append("sync")
         item["target_status"] = item["status"]
@@ -275,8 +314,8 @@ def plan_row(region: str, row_no: int, row: list) -> Optional[dict[str, Any]]:
         if not needs_sync(row):
             return None
         item["amount"] = _amount(_cell(row, "S") or _cell(row, "N"))
-        if missing := flow_missing(row, status):
-            item["missing"].append(missing)
+        if missing := sync_missing(row, status):
+            item["missing"].extend(missing)
             return item
         item["actions"].append("sync")
         item["target_status"] = status
@@ -288,8 +327,8 @@ def plan_row(region: str, row_no: int, row: list) -> Optional[dict[str, Any]]:
     target = ready_target(row)
     if target:
         item["amount"] = _amount(_cell(row, "S") or _cell(row, "N"))
-        if missing := flow_missing(row, target):
-            item["missing"].append(missing)
+        if missing := sync_missing(row, target):
+            item["missing"].extend(missing)
             return item
         item["actions"].append("sync")
         item["target_status"] = target
@@ -890,10 +929,20 @@ def sync_region(region: str, log: Callable[[str], None] = print,
     change_order = _change_order()
     ws = change_order.get_worksheet(region)
     values = ws.get_all_values()
-    targets = [(row_no, row, item["target_status"]) for row_no, row in enumerate(values[1:], start=2)
-               if (rows is None or row_no in rows)
-               and (item := plan_row(region, row_no, row)) and item["actions"] == ["sync"]]
+    targets, blocked = [], []
+    for row_no, row in enumerate(values[1:], start=2):
+        if rows is not None and row_no not in rows:
+            continue
+        item = plan_row(region, row_no, row)
+        if item and item["actions"] == ["sync"]:
+            targets.append((row_no, row, item["target_status"]))
+        elif rows is not None and item and (reasons := [m for m in item["missing"]
+                                                        if m.startswith((MISSING_SYNC_PREFIX, MISSING_FLOW_PREFIX))]):
+            blocked.append((row_no, "；".join(reasons)))
     result: dict[str, list] = {"done": [], "failed": []}
+    for row_no, reason in blocked:
+        result["failed"].append((row_no, reason))
+        log(f"⚠️ 【{region}】第 {row_no} 列不回寫：{reason}")
     if not targets:
         return result
     session = _login_session(region, ui_logger=log)

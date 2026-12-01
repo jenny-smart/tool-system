@@ -10,6 +10,7 @@ def row(**cells):
     values = [""] * len(LETTERS)
     cells.setdefault("E", "2026/10/16")
     cells.setdefault("G", "LC001")
+    cells.setdefault("K", "異動備註")  # 2026-12-02：回寫系統要有 K 欄
     for key, value in cells.items():
         values[LETTERS.index(key)] = value
     return values
@@ -26,9 +27,9 @@ def test_before_cutoff_and_synced_rows_are_skipped():
 
 
 def test_done_rows_need_sync_until_marker_matches():
-    assert plan(R="信用卡", B="已退款")["actions"] == ["sync"]
-    assert plan(R="信用卡", B="已收款", AE="更新系統（B欄：待收款）")["actions"] == ["sync"]
-    assert plan(R="信用卡", B="已處理發票", AE="建立異動")["actions"] == ["sync"]
+    assert plan(R="信用卡", B="已退款", S="1000", AC="2026/10/22")["actions"] == ["sync"]
+    assert plan(R="信用卡", B="已收款", M="2026/10/17", N="500", O="AB12345678", AA="2026/10/19", AE="更新系統（B欄：待收款）")["actions"] == ["sync"]
+    assert plan(R="信用卡", B="已處理發票", O="AB12345678", AE="建立異動")["actions"] == ["sync"]
 
 
 def test_pending_refund_atm_and_credit():
@@ -66,8 +67,10 @@ def test_pending_charge_invoice_does_not_wait_for_payment():
     item = plan(R="信用卡", B="待收款", M="2026/09/20", N="500")
     assert item["missing"] == [] and item["manual"] == [] and item["actions"] == ["invoice"]
     assert plan(R="信用卡", B="待收款", M="2026/09/20", N="500", O="AB1", AA="2026/10/19")["actions"] == ["sync"]
+    # 2026-12-02：AA 發票開立時間空白不回寫（回寫欄位要齊）
     item = plan(R="信用卡", B="待收款", M="2026/09/20", N="500", O="AB1")
-    assert item["actions"] == ["sync"] and "AA" in item["manual"][0]
+    assert item["actions"] == [] and "AA" in item["manual"][0]
+    assert "回寫系統缺：AA 發票開立時間" in item["missing"]
 
 
 def test_stored_value_and_invoice_rows():
@@ -146,7 +149,7 @@ def test_record_text_lists_rows_by_region():
 
 
 def test_sync_region_only_touches_done_rows(monkeypatch):
-    values = [["h"], row(R="信用卡", B="已退款"), row(B="待退款"), row(B="已收款", AE="更新系統（B欄：已收款）"),
+    values = [["h"], row(R="信用卡", B="已退款", S="1000", AC="2026/10/22"), row(B="待退款"), row(B="已收款", AE="更新系統（B欄：已收款）"),
               row(R="信用卡", B="已扣儲值金", E="2026/10/15")]
 
     class WS:
@@ -370,7 +373,7 @@ def test_vip_refund_coupon_flow():
     # ④ 退款完成 → 回寫，B 欄改為 VIP已退券
     item = plan(B="VIP待退券", M="2026/10/21", AB="AL1", AC="2026/10/22", S="1000", R="ATM")
     assert item["actions"] == ["sync"] and item["target_status"] == "VIP已退券"
-    assert plan(R="信用卡", B="VIP已退券")["actions"] == ["sync"]
+    assert plan(R="信用卡", B="VIP已退券", S="1000", AC="2026/10/22")["actions"] == ["sync"]
     assert plan(R="信用卡", B="VIP已退券", AE="更新系統（B欄：VIP已退券）") is None
 
 
@@ -381,7 +384,7 @@ def test_formula_fixes_include_vip_refund_coupon():
 
 
 def test_sync_region_logs_out_after_sync(monkeypatch):
-    values = [["h"], row(R="信用卡", B="已退款")]
+    values = [["h"], row(R="信用卡", B="已退款", S="1000", AC="2026/10/22")]
     gets = []
 
     class WS:
@@ -515,9 +518,13 @@ def test_paid_but_uninvoiced_change_invoice_opens_invoice_first():
     assert item["actions"] == ["invoice"] and item["amount"] == "14000"
     assert plan(R="信用卡", B="已收款", C="異動發票", G="LC00214828", N="500")["actions"] == ["invoice"]
     # 已經有發票 → 照舊回寫
-    assert plan(R="信用卡", B="已收款", C="異動發票", G=multi, N="14000", O="AB12345678")["actions"] == ["sync"]
-    # 一般已收款（不是異動發票、單張訂單）照舊回寫
-    assert plan(R="信用卡", B="已收款", C="專員回報加時", G="LC00214828", N="500")["actions"] == ["sync"]
+    assert plan(R="信用卡", B="已收款", C="異動發票", G=multi, M="2026/10/17", N="14000", O="AB12345678",
+                AA="2026/10/19")["actions"] == ["sync"]
+    # 一般已收款（不是異動發票、單張訂單）照舊回寫；O 發票號碼空白就不回寫（2026-12-02）
+    assert plan(R="信用卡", B="已收款", C="專員回報加時", G="LC00214828", M="2026/10/17", N="500",
+                O="AB12345678", AA="2026/10/19")["actions"] == ["sync"]
+    blocked = plan(R="信用卡", B="已收款", C="專員回報加時", G="LC00214828", M="2026/10/17", N="500")
+    assert blocked["actions"] == [] and blocked["missing"] == ["回寫系統缺：O 發票號碼、AA 發票開立時間"]
 
 
 def test_pending_invoice_candidates_merged_for_any_status(monkeypatch):
@@ -549,13 +556,14 @@ def test_merged_orders_listed_in_j_note():
     item = plan(R="信用卡", B="已收款", C="異動發票", G="LC00217389", J=j)
     assert item["actions"] == ["invoice"] and "合併開立" in item["progress"][0]
     # 之前只回寫 G 那一張（AE 是舊標記）→ 重新列出補回寫四張
-    old = plan(R="信用卡", B="已收款", C="異動發票", G="LC00217389", J=j, O="AB12345678", AE="更新系統（B欄：已收款）")
+    old = plan(R="信用卡", B="已收款", C="異動發票", G="LC00217389", J=j, M="2026/10/17", N="14000", O="AB12345678",
+               AA="2026/10/19", AE="更新系統（B欄：已收款）")
     assert old["actions"] == ["sync"] and "補回寫 4 張" in old["progress"][0]
     assert plan(R="信用卡", B="已收款", C="異動發票", G="LC00217389", J=j, O="AB12345678",
                 AE="更新系統（B欄：已收款）｜合併4張") is None
     # G 事後補齊訂單、AE 還是舊標記（當時只回寫一張）→ 也要重新回寫
     redo = plan(R="信用卡", B="已收款", C="異動發票", G="LC00217389\nLC00217386\nLC00217387\nLC00217388", J=j, O="AB1",
-                AE="更新系統（B欄：已收款）")
+                M="2026/10/17", N="14000", AA="2026/10/19", AE="更新系統（B欄：已收款）")
     assert redo["actions"] == ["sync"] and "補回寫 4 張" in redo["progress"][0]
     # 不是合併開立：J 沒寫「合併」、G 只有一張 → 只有 G
     assert batch.row_orders(row(G="LC00217389", J="原訂單 LC00217386 改期")) == ["LC00217389"]
@@ -818,14 +826,48 @@ def test_scheduled_fill_writes_execution_log(monkeypatch):
 
 def test_blank_payment_flow_r_blocks_sync():
     """2026-11-24：回寫系統加收／退款金流取 R 欄，R 空白就列為未備妥、不回寫（儲值金類不看 R）。"""
-    done = plan(B="已退款")
+    done = plan(B="已退款", S="1000", AC="2026/10/22")
     assert done["actions"] == [] and done["missing"] == ["缺付款方式（R）：回寫系統退款金流不得空白"]
     ready = plan(B="待收款", M="2026/10/17", N="500", O="AB12345678", AA="2026/10/19")
     assert ready["actions"] == [] and "加收金流" in ready["missing"][0]
     partial = plan(B="待退款", S="10", AB="AL1")
     assert "sync" not in partial["actions"] and any("退款金流" in m or m == "缺付款方式（R）" for m in partial["missing"])
-    assert plan(B="已扣儲值金")["actions"] == ["sync"]
-    assert plan(B="已退款", R="信用卡")["actions"] == ["sync"]
+    assert plan(B="已扣儲值金", M="2026/10/17", N="500")["actions"] == ["sync"]
+    assert plan(B="已退款", R="信用卡", S="1000", AC="2026/10/22")["actions"] == ["sync"]
+
+
+def test_sync_requires_backend_fields_including_k():
+    """2026-12-02 Jenny：回寫檸檬後台前，要同步的欄位都要有值（含 K 欄）；缺的列不回寫、列為未備妥。"""
+    item = plan(R="信用卡", B="已退款", K="", S="1000", AC="2026/10/22")
+    assert item["actions"] == [] and item["missing"] == ["回寫系統缺：K 備註"]
+    item = plan(R="信用卡", B="已退款", X="AB12345678")  # 有原發票 → 也要折讓單號碼
+    assert item["missing"] == ["回寫系統缺：S 退款金額、AB 折讓單號碼、AC 退款時間"]
+    assert plan(R="信用卡", B="已退款", S="1000", AC="2026/10/22")["actions"] == ["sync"]  # 沒有原發票：不要求 AB
+    assert plan(R="儲值金", B="已收款", M="2026/10/17", N="500")["actions"] == ["sync"]  # 儲值金付款：不要求發票
+    assert plan(B="待返儲值金", S="500", AC="2026/10/22", K="")["missing"] == ["回寫系統缺：K 備註"]
+    # 未完成先回寫：缺 K 只擋回寫，不擋折讓單／退款
+    item = plan(B="待退款", K="", X="AB1", Z="952", S="1000", R="信用卡", AB="AL1")
+    assert item["actions"] == ["credit_refund"] and "回寫系統缺：K 備註" in item["missing"]
+
+
+def test_sync_region_reports_rows_blocked_by_missing_fields(monkeypatch):
+    values = [["h"], row(R="信用卡", B="已退款", K="", S="1000", AC="2026/10/22")]
+    logs = []
+
+    class WS:
+        def get_all_values(self):
+            return values
+
+    class CO:
+        @staticmethod
+        def get_worksheet(region):
+            return WS()
+
+    monkeypatch.setattr(batch, "_change_order", lambda: CO)
+    monkeypatch.setattr(batch, "_login_session", lambda *a, **k: (_ for _ in ()).throw(AssertionError("不該登入")))
+    result = batch.sync_region("台北", log=logs.append, rows={2})
+    assert result == {"done": [], "failed": [(2, "回寫系統缺：K 備註")]}
+    assert any("第 2 列不回寫" in line for line in logs)
 
 
 def test_triplicate_keyword_only_needs_sanlian():
