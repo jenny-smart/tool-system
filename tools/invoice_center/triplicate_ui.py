@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from tools.common.area_defaults import default_areas
 
 
 ACTIVE_TASK_STATUSES = {"pending", "queued", "running", "cancel_requested"}
@@ -29,7 +30,7 @@ def render_triplicate() -> None:
     from .triplicate import candidates, prepare, validate_source
 
     options = dict((label, key) for key, label in get_area_options())
-    picked_labels = st.multiselect("地區", list(options), default=list(options), key="triplicate_areas")
+    picked_labels = st.multiselect("地區", list(options), default=default_areas(options), key="triplicate_areas")
     labels = [name for name in options if name in picked_labels]
     # 2026-11-24 Jenny：預設開立折讓單（全額），要作廢再手動切換
     action_label = st.radio("原發票處理方式", ["開立折讓單（全額）", "作廢原發票"], key="triplicate_original_action")

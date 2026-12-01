@@ -8,6 +8,7 @@ import streamlit as st
 
 from tools.finance_management import change_order_batch as batch
 from tools.finance_management.batch_ui_common import checked, reset_select_all, select_all_controls
+from tools.common.area_defaults import CHANGE_ORDER_DEFAULT_AREAS, default_areas
 
 STATE_KEY = "change_order_batch_items"
 RUN_COLUMN = "執行"
@@ -43,7 +44,8 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
         "待收款開立發票同【鯨躍發票】開立發票（沿用訂單發票設定，需人工按下一步及儲存）；"
         "二聯改三聯（C 或 K 欄有「三聯」）在這裡直接執行：全額折讓原票＋開新三聯發票（需人工按下一步及儲存）。"
     )
-    regions = st.multiselect("地區", batch.REGIONS, default=batch.REGIONS, key="change_order_batch_regions")
+    regions = st.multiselect("地區", batch.REGIONS,
+                             default=default_areas(batch.REGIONS, CHANGE_ORDER_DEFAULT_AREAS), key="change_order_batch_regions")
     c_scan, c_preview, c_fill = st.columns([1, 1, 1])
     if c_scan.button("🔍 盤點", key="change_order_batch_scan", type="primary", use_container_width=True):
         with st.spinner("讀取各區清潔異動中…"):
