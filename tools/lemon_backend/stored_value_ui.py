@@ -12,6 +12,7 @@ import streamlit as st
 
 from tools.finance_management.batch_ui_common import checked, reset_select_all, select_all_controls
 from tools.lemon_backend.stored_value_sheet import SUPPORTED_AREAS
+from tools.common.area_defaults import default_areas
 
 PREFIX = "stored_value_cloud"
 RUN_COLUMN = "執行"
@@ -31,7 +32,7 @@ def render(log: Callable[[str], None], username: str = "") -> None:
 
     st.caption("盤點清潔異動表的待扣／待返儲值金、VIP待退券（未歸零）；VIP待退券會先讀後台餘額，"
                "列出歸零要扣的每一筆金額。確認後按「執行」在雲端送出，不需要 Mac。")
-    picked = st.multiselect("地區", SUPPORTED_AREAS, default=list(SUPPORTED_AREAS), key=f"{PREFIX}_areas")
+    picked = st.multiselect("地區", SUPPORTED_AREAS, default=default_areas(SUPPORTED_AREAS), key=f"{PREFIX}_areas")
     areas = [area for area in SUPPORTED_AREAS if area in picked]
     state_key = f"{PREFIX}_items"
     if st.button("🔍 盤點", key=f"{PREFIX}_scan", type="primary", disabled=not areas):

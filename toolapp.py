@@ -24,6 +24,7 @@ import pandas as pd
 import streamlit as st
 import yaml
 
+from tools.common.area_defaults import default_areas
 from tools.common.config_loader import get_sheets_service as _get_sheets_service_raw
 from tools.staff_payroll import AREAS as STAFF_PAYROLL_AREAS
 from tools.local_agent_queue import create_task as _create_local_agent_task_raw
@@ -648,6 +649,13 @@ st.markdown(
     """
 <style>
   .stApp { background: #f4f8fc; }
+
+  /* 地區等複選欄位加大：標籤不截斷、字級加大 */
+  [data-testid="stMultiSelect"] [data-baseweb="select"] > div { min-height: 48px; }
+  [data-testid="stMultiSelect"] [data-baseweb="tag"] {
+    max-width: none !important; height: auto; padding: 4px 10px; font-size: 16px;
+  }
+  [data-testid="stMultiSelect"] [data-baseweb="tag"] span { max-width: none !important; overflow: visible; }
   #MainMenu, footer, header { visibility: hidden; }
 
   .app-title {
@@ -4607,7 +4615,7 @@ deep_clean_lunar_new_year_end = None
 deep_clean_settings_spreadsheet_id = MASTER_CONFIG_SPREADSHEET_ID
 deep_clean_season_year = datetime.now(TW_TZ).year
 
-date_col, area_col = st.columns([2, 1])
+date_col, area_col = st.columns([1, 1])  # 2026-12-02 Jenny：地區欄位加大
 
 with date_col:
     if system_type == "monthly_scheduler" and selected_function in monthly_order_functions:
@@ -5751,14 +5759,16 @@ with area_col:
     if not isinstance(remembered_areas, list):
         # 沿用舊版單選記住的地區
         _old = st.session_state.get(area_select_key)
-        remembered_areas = area_full_set if _old in (None, "全區") else [_old]
+        # 2026-12-02 Jenny：地區預設台北（沒有台北的功能退回第一個選項）
+        remembered_areas = (default_areas(area_full_set) if _old is None
+                            else area_full_set if _old == "全區" else [_old])
     _had_pick = bool(remembered_areas)
     remembered_areas = [area for area in remembered_areas if area in area_chip_options]
     if area_single_only:
         remembered_areas = remembered_areas[:1]
     # 使用者自己清空時保持空白；換功能後原選項都不適用才回到預設
     if not remembered_areas and (_had_pick or area_multi_key not in st.session_state):
-        remembered_areas = area_chip_options[:1] if area_single_only else list(area_full_set)
+        remembered_areas = area_chip_options[:1] if area_single_only else default_areas(area_full_set)
     st.session_state[area_multi_key] = remembered_areas
 
     picked_areas = st.multiselect(

@@ -24,6 +24,7 @@ import re
 
 import pandas as pd
 import streamlit as st
+from tools.common.area_defaults import default_areas
 
 PREFIX = "fixed_expense_transfer"
 RUN = "執行"
@@ -76,7 +77,7 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
                "「富邦匯款給台北」另外選地區（預設台中），匯完自動同步明細、補分錄、回填第74列。")
     st.caption("每月 10 日 04:00 排程（排程設定 fixed_expense_remit）會自動盤點高雄以外各區並排入富邦匯款。")
 
-    picked_areas = st.multiselect("地區", _areas(), default=_areas(), key=f"{PREFIX}_areas")
+    picked_areas = st.multiselect("地區", _areas(), default=default_areas(_areas()), key=f"{PREFIX}_areas")
     areas = [area for area in _areas() if area in picked_areas]
 
     if st.button("🔍 盤點", key=f"{PREFIX}_scan", type="primary", disabled=not areas):

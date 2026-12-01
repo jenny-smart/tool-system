@@ -15,6 +15,7 @@ from .invoice_payload_queue import enqueue_payload
 from .pending_charge import DISPLAY_COLUMNS, get_pending_invoice_candidates
 from .invoice import build_detaildata
 from .models import InvoiceLineItem, round_money
+from tools.common.area_defaults import default_areas
 
 
 DELIVERY_OPTIONS = ["會員載具", "手機載具", "自然人憑證", "紙本", "捐贈"]
@@ -302,7 +303,7 @@ def install(ui) -> None:
         key_by_label = {display: key for key, display in options}
 
         st.markdown("### 📍 執行區域")
-        picked = st.multiselect("地區", labels, default=labels[:1], label_visibility="collapsed",
+        picked = st.multiselect("地區", labels, default=default_areas(labels), label_visibility="collapsed",
                                 key="invoice_pending_picker_areas", placeholder="請選擇地區")
         # 每列都要查後台發票設定，預設只帶第一個地區，需要再加選。
         picked = [label for label in labels if label in picked]

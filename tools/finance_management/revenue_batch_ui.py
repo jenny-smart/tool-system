@@ -5,6 +5,7 @@ import streamlit as st
 import pandas as pd
 from tools.finance_management import revenue_batch as batch
 from tools.finance_management.batch_ui_common import checked, reset_select_all, select_all_controls
+from tools.common.area_defaults import default_areas
 
 PREFIX = "revenue_batch"
 STATE_KEY = f"{PREFIX}_scan_result"
@@ -20,7 +21,7 @@ def render(log, username="", group="cash_flow"):
     last_month = datetime.now(ZoneInfo("Asia/Taipei")).date().replace(day=1) - timedelta(days=1)
     period = st.text_input("期別（YYYYMM-2）", value=last_month.strftime("%Y%m-2"), key=f"revenue_batch_period_{group}")
     area_options = batch.RECONCILE_AREAS if group == "cash_flow" else batch.AREAS
-    areas = st.multiselect("盤點地區（可複選）", area_options, default=area_options,
+    areas = st.multiselect("盤點地區（可複選）", area_options, default=default_areas(area_options),
                            key=f"revenue_batch_areas_{group}")
     st.caption(f"任務：{group_label}。盤點會逐項列出，可單獨勾選補跑。")
     if st.button("🔍 盤點", type="primary", disabled=not areas, key=f"revenue_batch_scan_{group}"):

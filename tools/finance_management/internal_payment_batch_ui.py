@@ -8,6 +8,7 @@ import streamlit as st
 
 from tools.finance_management import internal_payment_batch as batch
 from tools.finance_management.batch_ui_common import checked, reset_select_all, select_all_controls
+from tools.common.area_defaults import default_areas
 
 STATE_KEY = "internal_payment_batch_items"
 RUN_COLUMN = "執行"
@@ -34,7 +35,7 @@ def _rows(items: list[dict], override=None) -> pd.DataFrame:
 def render(create_task: Callable, log: Callable[[str], None], username: str = "") -> None:
     st.caption("盤點台北、台中的請款記錄、工具包押金退款、清潔用品採購待付款；勾選後交給本機 Agent 用富邦網銀轉帳"
                "（每筆仍需手機核准）。全部跑完會在 Jenny 行事曆留紀錄。")
-    areas = st.multiselect("地區", batch.AREAS, default=batch.AREAS, key="internal_payment_batch_areas")
+    areas = st.multiselect("地區", batch.AREAS, default=default_areas(batch.AREAS), key="internal_payment_batch_areas")
     if st.button("🔍 盤點", key="internal_payment_batch_scan", type="primary"):
         with st.spinner("讀取待付款資料中…"):
             st.session_state.pop(f"{STATE_KEY}_from", None)
