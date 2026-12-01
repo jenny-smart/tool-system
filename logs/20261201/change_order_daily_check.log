@@ -1,0 +1,16 @@
+=== 儲值金系統設定.py 版本：2026-05-03-final-staff-notice-aa ===
+[登入] 已登入
+【台北】檸檬後台已登出
+【台北】未備妥 1 筆
+【台北】未備妥：第389列 LC00221473（待收款）客人尚未付款（M 收款時間空白）
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+【台中】未備妥 0 筆
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+❌ 【桃園】讀取清潔異動失敗：APIError: [429]: Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+❌ 【新竹】讀取清潔異動失敗：APIError: [429]: Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+❌ 【高雄】讀取清潔異動失敗：APIError: [429]: Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+已建立 11:00 提醒（jenny@hers.com.tw）
+{'todo': [{'region': '台北', 'row': 389, 'status': '待收款', 'detail': '車馬費發票', 'order_no': 'LC00221473', 'customer': '莊博鈞', 'payway': '信用卡', 'amount': '400', 'progress': [], 'actions': ['invoice'], 'missing': ['客人尚未付款（M 收款時間空白）'], 'manual': [], 'note': '2026/11/27 LC00221473 車馬費發票--車馬費 $400'}], 'failed': ['桃園', '新竹', '高雄']}
