@@ -603,6 +603,10 @@ def import_prize(sheets: Any, spreadsheet_id: str, period: str, path: Path, *, a
         updates.append({"range": f"'中獎發票'!C{index}:L{index}", "values": [row]})
         if area:
             name, address, link = customers[number]
+            # 查不到的欄位保留表上原本的值（人工補過的不會被清掉）
+            old_row = current[index - 1] if index - 1 < len(current) else []
+            name = name or (str(old_row[0]).strip() if len(old_row) > 0 else "")
+            address = address or (str(old_row[1]).strip() if len(old_row) > 1 else "")
             updates.append({"range": f"'中獎發票'!A{index}:B{index}", "values": [[name, address]]})
             links.append({"repeatCell": {
                 "range": {"sheetId": sheet_id, "startRowIndex": index - 1, "endRowIndex": index,
