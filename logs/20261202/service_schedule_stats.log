@@ -1,0 +1,65 @@
+2026-12-01 18:31:21 [INFO] === 客服排程系統 run_id=1e1debd1 step=1 台北時間=2026-12-02 02:31:21 ===
+2026-12-01 18:31:21 [INFO] 目標試算表 ID 來源：環境變數 SERVICE_TARGET_SPREADSHEET_ID
+2026-12-01 18:31:21 [INFO] file_cache is only supported with oauth2client<4.0.0
+2026-12-01 18:31:35 [INFO] --- Step1_更新排班統計表 ---
+2026-12-01 18:31:37 [INFO] file_cache is only supported with oauth2client<4.0.0
+2026-12-01 18:31:37 [INFO] 本次視窗：202612 ~ 202702（共 3 個月）
+2026-12-01 18:31:37 [INFO] Drive 資料夾找到 18 個檔案
+2026-12-01 18:31:37 [INFO]   找到檔案：20270202排班統計表-台中.xlsx (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
+2026-12-01 18:31:37 [INFO]   找到檔案：20270102排班統計表-台中.xlsx (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
+2026-12-01 18:31:37 [INFO]   找到檔案：20261202排班統計表-台中.xlsx (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
+2026-12-01 18:31:37 [INFO]   找到檔案：20270202排班統計表-台北.xlsx (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
+2026-12-01 18:31:37 [INFO]   找到檔案：20270102排班統計表-台北.xlsx (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
+2026-12-01 18:31:37 [INFO]   找到檔案：20261202排班統計表-台北.xlsx (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
+2026-12-01 18:31:37 [INFO]   找到檔案：20270201排班統計表-台中 (application/vnd.google-apps.spreadsheet)
+2026-12-01 18:31:37 [INFO]   找到檔案：20270201排班統計表-台北 (application/vnd.google-apps.spreadsheet)
+2026-12-01 18:31:37 [INFO]   找到檔案：20270101排班統計表-台中 (application/vnd.google-apps.spreadsheet)
+2026-12-01 18:31:37 [INFO]   找到檔案：20270101排班統計表-台北 (application/vnd.google-apps.spreadsheet)
+2026-12-01 18:31:37 [INFO]   找到檔案：20261201排班統計表-台中 (application/vnd.google-apps.spreadsheet)
+2026-12-01 18:31:37 [INFO]   找到檔案：20261201排班統計表-台北 (application/vnd.google-apps.spreadsheet)
+2026-12-01 18:31:37 [INFO]   找到檔案：20270201排班統計表-台中.xlsx (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
+2026-12-01 18:31:37 [INFO]   找到檔案：20270101排班統計表-台中.xlsx (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
+2026-12-01 18:31:37 [INFO]   找到檔案：20261201排班統計表-台中.xlsx (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
+2026-12-01 18:31:37 [INFO]   找到檔案：20270201排班統計表-台北.xlsx (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
+2026-12-01 18:31:37 [INFO]   找到檔案：20270101排班統計表-台北.xlsx (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
+2026-12-01 18:31:37 [INFO]   找到檔案：20261201排班統計表-台北.xlsx (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
+2026-12-01 18:31:37 [INFO] 排班檔確認 OK：{'202612': {'taipei': '20261202排班統計表-台北.xlsx', 'taichung': '20261202排班統計表-台中.xlsx'}, '202701': {'taipei': '20270102排班統計表-台北.xlsx', 'taichung': '20270102排班統計表-台中.xlsx'}, '202702': {'taipei': '20270202排班統計表-台北.xlsx', 'taichung': '20270202排班統計表-台中.xlsx'}}
+2026-12-01 18:31:38 [INFO] 已清除未使用／缺檔月份槽位：['AZ3:BH1026', 'DW3:EE1026', 'BO3:BW1026', 'EL3:ET1026']
+2026-12-01 18:31:38 [INFO]   已清除範圍（202612 台北）：G3:O1026
+2026-12-01 18:31:38 [INFO]   匯入：20261202排班統計表-台北.xlsx
+2026-12-01 18:31:38 [INFO]   xlsx → Google Sheets：20261202排班統計表-台北
+2026-12-01 18:31:38 [INFO] file_cache is only supported with oauth2client<4.0.0
+2026-12-01 18:31:42 [INFO]   轉換完成，新 Google Sheets ID：1XRSctpMAlK8VuYZo8BqSoiVmA1r4b1Eji4qn-WCd_Os
+2026-12-01 18:31:43 [INFO]   → 寫入 79 列（起始 R3C7）
+2026-12-01 18:31:43 [INFO]   已清除範圍（202612 台中）：CD3:CL1026
+2026-12-01 18:31:43 [INFO]   匯入：20261202排班統計表-台中.xlsx
+2026-12-01 18:31:43 [INFO]   xlsx → Google Sheets：20261202排班統計表-台中
+2026-12-01 18:31:43 [INFO] file_cache is only supported with oauth2client<4.0.0
+2026-12-01 18:31:48 [INFO]   轉換完成，新 Google Sheets ID：1ubUJFPJilo_dnAHbuS0EWk_GGZe8MgDjneRz9hLvkgo
+2026-12-01 18:31:51 [INFO]   → 寫入 13 列（起始 R3C82）
+2026-12-01 18:31:51 [INFO]   已清除範圍（202701 台北）：V3:AD1026
+2026-12-01 18:31:51 [INFO]   匯入：20270102排班統計表-台北.xlsx
+2026-12-01 18:31:51 [INFO]   xlsx → Google Sheets：20270102排班統計表-台北
+2026-12-01 18:31:51 [INFO] file_cache is only supported with oauth2client<4.0.0
+2026-12-01 18:31:55 [INFO]   轉換完成，新 Google Sheets ID：1kWEPkFHOVWi6ec2wsicfPHg9wt_hno-KJGLLrnIoHMk
+2026-12-01 18:31:56 [INFO]   → 寫入 48 列（起始 R3C22）
+2026-12-01 18:31:56 [INFO]   已清除範圍（202701 台中）：CS3:DA1026
+2026-12-01 18:31:56 [INFO]   匯入：20270102排班統計表-台中.xlsx
+2026-12-01 18:31:56 [INFO]   xlsx → Google Sheets：20270102排班統計表-台中
+2026-12-01 18:31:56 [INFO] file_cache is only supported with oauth2client<4.0.0
+2026-12-01 18:31:58 [INFO]   轉換完成，新 Google Sheets ID：15yEB2uX9F8J6uY52BocNmfBJuNnbPV6TQVdh83BKwvs
+2026-12-01 18:31:59 [INFO]   → 寫入 10 列（起始 R3C97）
+2026-12-01 18:31:59 [INFO]   已清除範圍（202702 台北）：AK3:AS1026
+2026-12-01 18:31:59 [INFO]   匯入：20270202排班統計表-台北.xlsx
+2026-12-01 18:31:59 [INFO]   xlsx → Google Sheets：20270202排班統計表-台北
+2026-12-01 18:31:59 [INFO] file_cache is only supported with oauth2client<4.0.0
+2026-12-01 18:32:01 [INFO]   轉換完成，新 Google Sheets ID：1ZRtlawRww1cxErIJIDio9iuUI4lw8dT4X-7gpH5QB2g
+2026-12-01 18:32:02 [INFO]   → 寫入 42 列（起始 R3C37）
+2026-12-01 18:32:02 [INFO]   已清除範圍（202702 台中）：DH3:DP1026
+2026-12-01 18:32:02 [INFO]   匯入：20270202排班統計表-台中.xlsx
+2026-12-01 18:32:02 [INFO]   xlsx → Google Sheets：20270202排班統計表-台中
+2026-12-01 18:32:02 [INFO] file_cache is only supported with oauth2client<4.0.0
+2026-12-01 18:32:06 [INFO]   轉換完成，新 Google Sheets ID：1PFeIxKw88Ua6Ze_rWMWWBcE76-bLzBemp7khiokEymc
+2026-12-01 18:32:06 [INFO]   → 寫入 8 列（起始 R3C112）
+2026-12-01 18:32:08 [INFO] Step 1 完成（31.9s）
+2026-12-01 18:32:09 [INFO] === 全部完成 run_id=1e1debd1（33.2s）===

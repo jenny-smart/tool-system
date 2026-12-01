@@ -1,0 +1,32 @@
+2026-12-01 18:32:24 [INFO] === 客服排程系統 run_id=af2e54f4 step=3 台北時間=2026-12-02 02:32:24 ===
+2026-12-01 18:32:24 [INFO] 目標試算表 ID 來源：環境變數 SERVICE_TARGET_SPREADSHEET_ID
+2026-12-01 18:32:24 [INFO] file_cache is only supported with oauth2client<4.0.0
+2026-12-01 18:32:29 [WARNING] Google API 暫時失敗，準備重試（1/6）：<HttpError 429 when requesting https://sheets.googleapis.com/v4/spreadsheets/1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8/values/%E8%A8%82%E5%96%AE%E7%B3%BB%E7%B5%B1%E5%9F%B7%E8%A1%8CLog%21A1%3AZ1?alt=json returned "Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.". Details: "[{'@type': 'type.googleapis.com/google.rpc.ErrorInfo', 'reason': 'RATE_LIMIT_EXCEEDED', 'domain': 'googleapis.com', 'metadata': {'window_start_time': '1796149892', 'quota_limit': 'ReadRequestsPerMinutePerUser', 'consumer': 'projects/1042663213860', 'service': 'sheets.googleapis.com', 'quota_location': 'global', 'quota_limit_value': '60', 'quota_metric': 'sheets.googleapis.com/read_requests', 'quota_unit': '1/min/{project}/{user}'}}, {'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Request a higher quota limit.', 'url': 'https://cloud.google.com/docs/quotas/help/request_increase'}]}]">
+2026-12-01 18:32:35 [WARNING] Google API 暫時失敗，準備重試（2/6）：<HttpError 429 when requesting https://sheets.googleapis.com/v4/spreadsheets/1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8/values/%E8%A8%82%E5%96%AE%E7%B3%BB%E7%B5%B1%E5%9F%B7%E8%A1%8CLog%21A1%3AZ1?alt=json returned "Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.". Details: "[{'@type': 'type.googleapis.com/google.rpc.ErrorInfo', 'reason': 'RATE_LIMIT_EXCEEDED', 'domain': 'googleapis.com', 'metadata': {'window_start_time': '1796149892', 'quota_limit': 'ReadRequestsPerMinutePerUser', 'consumer': 'projects/1042663213860', 'service': 'sheets.googleapis.com', 'quota_location': 'global', 'quota_limit_value': '60', 'quota_metric': 'sheets.googleapis.com/read_requests', 'quota_unit': '1/min/{project}/{user}'}}, {'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Request a higher quota limit.', 'url': 'https://cloud.google.com/docs/quotas/help/request_increase'}]}]">
+2026-12-01 18:32:50 [WARNING] Google API 暫時失敗，準備重試（1/6）：<HttpError 429 when requesting https://sheets.googleapis.com/v4/spreadsheets/1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8?fields=sheets%28properties%28sheetId%2Ctitle%29%29&alt=json returned "Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.". Details: "[{'@type': 'type.googleapis.com/google.rpc.ErrorInfo', 'reason': 'RATE_LIMIT_EXCEEDED', 'domain': 'googleapis.com', 'metadata': {'service': 'sheets.googleapis.com', 'quota_location': 'global', 'quota_unit': '1/min/{project}/{user}', 'quota_limit_value': '60', 'quota_limit': 'ReadRequestsPerMinutePerUser', 'window_start_time': '1796149892', 'consumer': 'projects/1042663213860', 'quota_metric': 'sheets.googleapis.com/read_requests'}}, {'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Request a higher quota limit.', 'url': 'https://cloud.google.com/docs/quotas/help/request_increase'}]}]">
+2026-12-01 18:33:01 [INFO] --- Step3_更新前一天營業分數及營業額 ---
+2026-12-01 18:33:02 [INFO] 信件日期（台北時間）：2026-12-01
+2026-12-01 18:33:18 [INFO]   [mail] text/plain 為空，fallback 到 text/html（3531 字元）
+2026-12-01 18:33:24 [INFO]   近三日營業額-台北 → 選中 17:25:03（與17:25差3s）
+2026-12-01 18:33:24 [INFO]   [debug] 行63 repr='2026-11-29：21分'
+2026-12-01 18:33:24 [INFO]   [debug] 行64 repr='2026-11-30：47分'
+2026-12-01 18:33:24 [INFO]   [debug] 行65 repr='2026-12-01：60分'
+2026-12-01 18:33:24 [INFO]   [debug] 行66 repr='【家電清潔】日營業額'
+2026-12-01 18:33:24 [INFO]   [debug] 行67 repr='2026-11-29：0分'
+2026-12-01 18:33:24 [INFO]   [debug] 行68 repr='2026-11-30：0分'
+2026-12-01 18:33:24 [INFO]   [debug] 行69 repr='2026-12-01：0分'
+2026-12-01 18:33:24 [INFO]   [debug] 行70 repr='【儲值金】日營業額'
+2026-12-01 18:33:32 [INFO]   [mail] text/plain 為空，fallback 到 text/html（981 字元）
+2026-12-01 18:33:34 [INFO]   近三日營業額-台中 → 選中 17:25:06（與17:25差6s）
+2026-12-01 18:33:34 [INFO]   [debug] 行23 repr='2026-11-29：0分'
+2026-12-01 18:33:34 [INFO]   [debug] 行24 repr='2026-11-30：6分'
+2026-12-01 18:33:34 [INFO]   [debug] 行25 repr='2026-12-01：0分'
+2026-12-01 18:33:34 [INFO]   [debug] 行26 repr='【家電清潔】日營業額'
+2026-12-01 18:33:34 [INFO]   [debug] 行27 repr='2026-11-29：0分'
+2026-12-01 18:33:34 [INFO]   [debug] 行28 repr='2026-11-30：0分'
+2026-12-01 18:33:34 [INFO]   [debug] 行29 repr='2026-12-01：0分'
+2026-12-01 18:33:34 [INFO]   [debug] 行30 repr='【儲值金】日營業額'
+2026-12-01 18:33:34 [INFO]   台北：{'daily_value': 60, 'total_count': 60, 'total_amount': 119100}
+2026-12-01 18:33:34 [INFO]   台中：{'daily_value': 0, 'total_count': 0, 'total_amount': 0}
+2026-12-01 18:33:35 [INFO] Step 3 完成，row=2481（33.1s）
+2026-12-01 18:33:37 [INFO] === 全部完成 run_id=af2e54f4（34.3s）===
