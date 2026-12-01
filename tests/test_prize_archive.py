@@ -57,10 +57,75 @@ def html(items):
 def test_customer_exact_invoice_and_line():
     item = {'invoice_no': ROW[1], 'name': '測試客戶', 'address': '測試地址', 'member': {'line': 'https://line.me/test'}}
     assert customer_from_html(html([dict(item, invoice_no='DM00000000'), item]), ROW[1]) == ('測試客戶', '測試地址', 'https://line.me/test')
-    with pytest.raises(RuntimeError, match='2 組'):
-        customer_from_html(html([item, dict(item, name='另一位')]), ROW[1])
-    with pytest.raises(RuntimeError, match='0 組'):
-        customer_from_html(html([]), ROW[1])
+    # 2026-12-02：不一致或查不到的欄位留空，其他欄位照填（不再整批失敗）
+    assert customer_from_html(html([item, dict(item, name='另一位')]), ROW[1]) == ('', '測試地址', 'https://line.me/test')
+    assert customer_from_html(html([]), ROW[1]) == ('', '', '')
+
+
+class FakeClient:
+    """後台：中獎發票訂單有姓名、手機但沒有地址（儲值金購買）。"""
+    def __init__(self, phone_orders=(), name_orders=()):
+        from types import SimpleNamespace
+        self.phone_orders, self.name_orders = list(phone_orders), list(name_orders)
+        self.session = SimpleNamespace(base_url='https://backend')
+        self.calls = []
+
+    def get_purchase_page(self, params):
+        from types import SimpleNamespace
+        self.calls.append(params)
+        if params.get('keyword') == ROW[1]:
+            return SimpleNamespace(text=html([{'invoice_no': ROW[1], 'name': '王小明', 'address': '',
+                                                'phone': '912345678', 'member': {}}]))
+        return SimpleNamespace(text='')
+
+    def search_orders_by_phone(self, phone):
+        self.calls.append({'phone': phone})
+        return self.phone_orders
+
+
+def order(name, address):
+    from types import SimpleNamespace
+    return SimpleNamespace(customer_name=name, address=address)
+
+
+def test_missing_address_is_found_by_phone(monkeypatch):
+    from tools.invoice_center import prize_customers
+    client = FakeClient(phone_orders=[order('王小明', '桃園市新址1號'), order('王小明', '桃園市舊址2號')])
+    monkeypatch.setattr(prize_customers, 'BackendClient', lambda area: client)
+    logs = []
+    result = prize_customers.lookup_customers('桃園', [ROW[1]], log=logs.append)
+    assert result[ROW[1]] == ('王小明', '桃園市新址1號', '')
+    assert {'phone': '0912345678'} in client.calls
+    assert any('用手機 0912345678 查到' in line for line in logs)
+
+
+def test_missing_address_falls_back_to_name_then_keeps_name(monkeypatch):
+    from tools.invoice_center import prize_customers
+    client = FakeClient()
+    monkeypatch.setattr(prize_customers, 'BackendClient', lambda area: client)
+    monkeypatch.setattr(prize_customers, 'parse_purchase_list_page',
+                        lambda text, base: [order('別人', '台北市'), order('王小明', '桃園市同名1號')])
+    assert prize_customers.lookup_customers('桃園', [ROW[1]], log=lambda s: None)[ROW[1]][1] == '桃園市同名1號'
+    assert any(call.get('name') == '王小明' for call in client.calls)
+
+    monkeypatch.setattr(prize_customers, 'parse_purchase_list_page', lambda text, base: [])
+    logs = []
+    assert prize_customers.lookup_customers('桃園', [ROW[1]], log=logs.append)[ROW[1]] == ('王小明', '', '')
+    assert any('缺少地址' in line for line in logs)
+
+
+def test_blank_lookup_keeps_value_already_on_sheet(monkeypatch, tmp_path):
+    path = tmp_path / 'p.xlsx'; path.write_bytes(workbook([ROW]))
+    monkeypatch.setattr(archive, '_already_imported', lambda *a: True)
+    monkeypatch.setattr(archive, '_ensure_sheet', lambda *a: 7)
+    from tools.invoice_center import prize_customers
+    monkeypatch.setattr(prize_customers, 'lookup_customers', lambda *a: {ROW[1]: ('王小明', '', '')})
+    sheets = MagicMock()
+    values = sheets.spreadsheets().values()
+    values.get().execute.return_value = {'values': [['姓名', '地址', *archive.PRIZE_HEADERS], ['', '人工補的地址', *ROW]]}
+    archive.import_prize(sheets, 'id', '20260910', path, area='桃園')
+    data = values.batchUpdate.call_args.kwargs['body']['data']
+    assert data[1] == {'range': "'中獎發票'!A2:B2", 'values': [['王小明', '人工補的地址']]}
 
 
 def test_reimport_updates_same_row_and_links_name(monkeypatch, tmp_path):
