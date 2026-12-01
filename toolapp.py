@@ -3869,7 +3869,7 @@ def integrated_display(name: str) -> str:
     return f"{name.replace('（每月10日）', '')}　〔{cycle[1]}〕"
 
 
-HIDDEN_FINANCE_PREFIXES = ("【財報】",)
+HIDDEN_FINANCE_PREFIXES = ("【財報】", "【儲值金】")  # 2026-12-02 Jenny：改用整合執行（儲值金完整流程照樣在）
 
 FINANCE_TASKS = [
     {"name": "【本機 Agent】同步／啟動", "handler": start_local_agent_service, "enabled": True},
@@ -4019,7 +4019,7 @@ SYSTEM_FUNCTIONS_BY_TYPE = {
     "掃描並歸檔401附件",
     ],
     # ────────────────────────────────────────────────────────
-    # 2026-12-02 Jenny：下拉選單不顯示【財報】分組（程式保留，整合執行照樣呼叫）
+    # 2026-12-02 Jenny：下拉選單不顯示【財報】、【儲值金】分組（程式保留，整合執行照樣呼叫）
     "finance_management": [task["name"] for task in FINANCE_TASKS
                            if not task["name"].startswith(HIDDEN_FINANCE_PREFIXES)],
     "staff_payroll": [
