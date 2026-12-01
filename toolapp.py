@@ -25,6 +25,7 @@ import streamlit as st
 import yaml
 
 from tools.common.area_defaults import default_areas
+from tools.common.execution_month import data_month
 from tools.common.config_loader import get_sheets_service as _get_sheets_service_raw
 from tools.staff_payroll import AREAS as STAFF_PAYROLL_AREAS
 from tools.local_agent_queue import create_task as _create_local_agent_task_raw
@@ -5060,14 +5061,18 @@ with date_col:
                 "各自的按鈕還在，這個是新增的捷徑）"
             )
         elif selected_function == "【整合執行】年度review（預估公式調整＋隱藏欄位）":
-            st.markdown('<div class="field-label">📆 期別</div>', unsafe_allow_html=True)
-            period = st.text_input(
-                "期別",
-                value=(today_date.replace(day=1) - timedelta(days=1)).strftime("%Y%m"),
-                placeholder="例如：202610",
+            # 2026-12-02 Jenny：填執行月份，期別＝上個月由程式換算
+            st.markdown('<div class="field-label">📆 執行月份</div>', unsafe_allow_html=True)
+            _review_month = st.text_input(
+                "執行月份",
+                value=today_date.strftime("%Y%m"),
+                placeholder="例如：202612",
                 label_visibility="collapsed",
-                key="finance_review_period",
+                key="finance_review_exec_month",
             )
+            period = data_month(_review_month) or _review_month
+            if data_month(_review_month):
+                st.caption(f"期別：{period}（執行月份的上個月）")
             st.caption(
                 "格式：YYYYMM；直接寫入（不預覽）：各地區分頁 AA 欄、年度review 分頁 AB 欄的年度預估公式改到"
                 "「期別預估」那一欄（例如 =SUMIF(B$1:S2,\"*預估*\",B2:S2)），每格改動記在主控表「年度review公式調整記錄」；"
@@ -5075,15 +5080,18 @@ with date_col:
                 "執行區域選「全區」五區＋年度review 都會處理。每月 1 日排程會自動做上個月（時間見主控表「排程設定」）。"
             )
         elif selected_function == "【財報】營收總表→財報｜貼入當月預估（股東損益表_財務／現金）":
-            st.markdown('<div class="field-label">📆 期別</div>', unsafe_allow_html=True)
-            last_month = today_date.replace(day=1) - timedelta(days=1)
-            period = st.text_input(
-                "期別",
-                value=last_month.strftime("%Y%m"),
-                placeholder="例如：202610",
+            # 2026-12-02 Jenny：填執行月份，期別＝上個月由程式換算
+            st.markdown('<div class="field-label">📆 執行月份</div>', unsafe_allow_html=True)
+            _statement_month = st.text_input(
+                "執行月份",
+                value=today_date.strftime("%Y%m"),
+                placeholder="例如：202612",
                 label_visibility="collapsed",
-                key="finance_revenue_statement_period",
+                key="finance_revenue_statement_exec_month",
             )
+            period = data_month(_statement_month) or _statement_month
+            if data_month(_statement_month):
+                st.caption(f"期別：{period}（執行月份的上個月）")
             st.caption(
                 "把各區「{YYYY}{地區}營業額總表」的「{YYYY}財報總表」該月數字，貼進該區財報當月「預估」欄："
                 "服務基礎 2～3、6、8～11 列 → 股東損益表_財務 4～5、8、9～12 列；"

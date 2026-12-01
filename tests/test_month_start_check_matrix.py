@@ -38,7 +38,13 @@ def readers(**overrides):
             ],
             "固定費用": lambda: [{"area": "台北", "memo": "2026.11-辦公室租金", "default": True},
                              {"area": "台中", "memo": "2026.11-辦公室租金管理費", "default": False}],
-            "財報": lambda area, report: [["", "帳務日"], ["", "2026/10/30" if area != "台中" else "2026/09/18"]]}
+            "財報": lambda area, report: [["", "帳務日"], ["", "2026/10/30" if area != "台中" else "2026/09/18"]],
+            "鯨躍發票檔": lambda: {f"202610-2發票-{a}.zip": "2026-11-01T10:00:00Z" for a in chk.AREAS},
+            "各區固定費用匯款": lambda: [
+                {"area": "台中", "done": True, "detail": "11/10 已匯"},
+                {"area": "桃園", "done": False, "detail": "待匯款", "self_remit": False, "entries_only": False},
+                {"area": "新竹", "done": True, "detail": "第72列沒有金額"},
+                {"area": "學院", "done": False, "detail": "待匯款", "self_remit": True}]}
     base.update(overrides)
     return base
 
@@ -49,8 +55,15 @@ def rows_by_key(**overrides):
 
 def test_rows_per_function_and_area_with_done_mark():
     rows = rows_by_key()
-    assert [r["label"] for r in rows.values()][:5] == ["已退款", "預收", "儲值金結算", "儲值金預收",
-                                                       "儲值金彙整（完整流程）"]
+    # 2026-12-02 Jenny 指定的順序與名稱
+    assert [r["key"] for r in rows.values()] == list(chk.ROW_ORDER)
+    assert [r["label"] for r in rows.values()][:6] == [
+        "儲值金結算", "儲值金預收", "儲值金彙整（完整流程）", "已退款（每月限執行一次，除非手動執行）",
+        "預收（每月限執行一次，除非手動執行）", "鯨躍發票（每月各區鯨躍發票下載）"]
+    assert rows["cetustek_download"]["done"]
+    remit = rows["fixed_remit"]
+    assert remit["todo"] == ["桃園"] and not remit["remind"] and remit["cells"]["新竹"][0] == chk.NA
+    assert "學院：待匯款" in remit["note"]
     assert rows["revenue_cash_flow"]["done"] and rows["revenue_export"]["done"]
     assert rows["refund_report"]["done"] and rows["refund_report"]["cells"]["高雄"][0] == chk.OK  # all 成功
     assert not rows["prepaid_report"]["done"] and rows["prepaid_report"]["todo"] == ["台中", "桃園", "新竹", "高雄"]
@@ -67,7 +80,7 @@ def test_rows_per_function_and_area_with_done_mark():
 
 def test_odd_period_has_prize_row():
     rows = {r["key"]: r for r in chk.collect_rows(date(2026, 12, 1), log=lambda _t: None, readers=readers())}
-    assert rows["prize"]["label"] == "發票中獎（09-10）" and rows["prize"]["prize_period"] == "20260910"
+    assert rows["prize"]["label"] == "雙月中獎發票（09-10）" and rows["prize"]["prize_period"] == "20260910"
     assert not rows["prize"]["done"]
 
 
@@ -87,13 +100,14 @@ def test_run_rows_only_unfinished_areas_in_order():
                "invoice_update": lambda kind, area, period: order.append((kind, area)) or 1}
     messages = chk.run_rows(rows, DAY, lambda action, params, created_by: queued.append((action, params)) or {"task_id": "q"},
                             log=lambda _t: None, runners=runners)
-    assert order[:4] == [("prepaid_report", "台中"), ("prepaid_report", "桃園"), ("prepaid_report", "新竹"),
-                         ("prepaid_report", "高雄")]
-    assert order[4:] == ["vip", "fixed"]
+    # 儲值金彙整排在已退款／預收前面（2026-12-02）
+    assert order == ["vip", ("prepaid_report", "台中"), ("prepaid_report", "桃園"), ("prepaid_report", "新竹"),
+                     ("prepaid_report", "高雄"), "fixed"]
     actions = [a for a, _p in queued]
     # 藍新只有部分地區沒做：只重跑那幾區（不是五區全跑），現金缺口排在後面
-    assert actions[:3] == ["fubon.download", "yuanta.download", "cetustek.paper_invoice_pdf"]
-    assert set(actions[3:-1]) == {"newebpay.month_close"} and actions[-1] == ms.BATCH_ACTION
+    assert actions[:4] == ["fubon.fixed_expense_transfer", "fubon.download", "yuanta.download", "cetustek.paper_invoice_pdf"]
+    assert queued[0][1] == {"area": "桃園", "month": "202610", "cdp_url": "http://127.0.0.1:9222"}
+    assert set(actions[4:-1]) == {"newebpay.month_close"} and actions[-1] == ms.BATCH_ACTION
     newebpay = {tuple(p["areas"]): p["part"] for a, p in queued if a == "newebpay.month_close"}
     assert all(len(areas) < len(chk.AREAS) for areas in newebpay)  # 只跑沒完成的地區，高雄不查帳務
     assert queued[-1][1]["steps"] == ["cash_gap"]
@@ -105,7 +119,8 @@ def test_problems_and_reminder():
     early = [r["key"] for r in chk.problems(rows, hour=3)]
     assert "pdf" not in early and "prepaid_report" in early
     title, body = chk.build_reminder(DAY, __import__("datetime").datetime(2026, 11, 1, 10), chk.problems(rows))
-    assert "預收：未完成：台中❌" in body and title.startswith(chk.REMINDER_PREFIX)
+    assert "預收（每月限執行一次，除非手動執行）：未完成：台中❌" in body and title.startswith(chk.REMINDER_PREFIX)
+    assert "各區固定費用" not in body  # 每月 10 日排程處理，月初不提醒
 
 
 def test_auto_fix_fixed_and_vip(tmp_path, monkeypatch):
@@ -512,3 +527,21 @@ def test_cash_flow_before_atm_ready_is_not_done():
     late = rows_by_key(**{"財報營收盤點": scan(f"{DAY:%Y/%m/%d} 09:05:00")})["revenue_cash_flow"]
     assert late["done"]
     assert chk.run_datetime("2026-12-01 09:05") and chk.run_datetime("全部完成") is None
+
+
+def test_cetustek_download_row_queues_batch_and_skips_direct_update():
+    rows = rows_by_key(**{"鯨躍發票檔": lambda: {}})
+    assert rows["cetustek_download"]["todo"] == list(chk.AREAS)
+    picked = [rows["cetustek_download"], dict(rows["paper"], runnable=True, todo=["台北"])]
+    queued, updated = [], []
+    messages = chk.run_rows(picked, DAY, lambda a, p, created_by: queued.append((a, p)) or {"task_id": "q"},
+                            log=lambda _t: None, runners={"invoice_update": lambda *a: updated.append(a) or 1})
+    assert queued[-1][0] == ms.BATCH_ACTION and queued[-1][1]["steps"] == ["cetustek_download"]
+    assert updated == [] and any("鯨躍下載完會自動更新" in m for m in messages)
+
+
+def test_execution_month_maps_to_previous_month():
+    from tools.common.execution_month import data_month
+
+    assert data_month("202612") == "202611" and data_month("202601") == "202512"
+    assert data_month("2026-12") == "" and data_month("202613") == ""

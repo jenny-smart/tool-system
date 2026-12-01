@@ -44,9 +44,11 @@ NEWEBPAY_INVOICE_SHEET = "藍新發票總表"
 EI_LOG_SHEET = "鯨躍發票更新Log"
 CASH_GAP_SHEET = "現金缺口試算"
 # 月排程：(列 key, 顯示名稱＝月排程 Log 的「功能」, scheduler target)；依這個順序執行
-MONTHLY_JOBS = [("refund_report", "已退款", "refund_report"), ("prepaid_report", "預收", "prepaid_report"),
-                ("stored_value_settlement", "儲值金結算", "stored_value_settlement"),
-                ("stored_value_prepaid", "儲值金預收", "stored_value_prepaid")]
+# 2026-12-02 Jenny：儲值金結算 → 儲值金預收 →（儲值金彙整）→ 已退款 → 預收
+MONTHLY_JOBS = [("stored_value_settlement", "儲值金結算", "stored_value_settlement"),
+                ("stored_value_prepaid", "儲值金預收", "stored_value_prepaid"),
+                ("refund_report", "已退款", "refund_report"), ("prepaid_report", "預收", "prepaid_report")]
+VIP_SOURCE_JOBS = ("stored_value_settlement", "stored_value_prepaid")  # 儲值金彙整要先有這兩個
 VIP_KEY, VIP_LABEL = "vip_full_pipeline", "儲值金彙整（完整流程）"
 VIP_NO_SOURCE = 2  # runner.run_vip_full_pipeline：期別資料夾沒有結算／預收來源檔
 # 月排程總根目錄（03 服務分潤表），跟 scheduled_monthly.yml 的 MONTHLY_ROOT_FOLDER_ID 相同
@@ -56,7 +58,70 @@ STATEMENT_REPORTS = [("fubon", "富邦明細", "富邦更新", "fubon.download")
                      ("yuanta", "元大明細", "元大更新", "yuanta.download")]
 AGENT_STATEMENT_AREAS = ("台北", "台中")
 # 要人工驗證碼、月初整合執行（month_start_queue）才排入的列：排入的鐘點前排程不提醒
-AGENT_ROW_KEYS = {"newebpay_files", "newebpay_invoice", "newebpay_balance", "paper", "prize", "pdf"}
+AGENT_ROW_KEYS = {"cetustek_download", "newebpay_files", "newebpay_invoice", "newebpay_balance", "paper", "prize", "pdf"}
+
+# 盤點表的順序與顯示名稱（2026-12-02 Jenny）；月排程 Log 仍用 MONTHLY_JOBS 的名稱比對
+ROW_ORDER = (
+    "stored_value_settlement", "stored_value_prepaid", "vip_full_pipeline", "refund_report", "prepaid_report",
+    "cetustek_download", "prize", "paper", "pdf",
+    "newebpay_files", "newebpay_invoice", "newebpay_balance",
+    "revenue_cash_flow", "revenue_export", "fubon", "yuanta", "cash_gap", "fixed", "fixed_remit",
+)
+DISPLAY_LABELS = {
+    "refund_report": "已退款（每月限執行一次，除非手動執行）",
+    "prepaid_report": "預收（每月限執行一次，除非手動執行）",
+    "cetustek_download": "鯨躍發票（每月各區鯨躍發票下載）",
+    "paper": "發票紙本及中獎發票作業（記入表單）",
+    "pdf": "統編發票PDF（目前僅台中）",
+    "newebpay_files": "藍新收／退款",
+    "fixed_remit": "各區固定費用",
+}
+REMIT_AREAS = ("台中", "桃園", "新竹", "高雄")  # 匯給台北的地區（學院不在表格欄位，寫在說明）
+
+
+def order_rows(rows: list[dict]) -> list[dict]:
+    """依 ROW_ORDER 排列並換成顯示名稱；不在清單的列放最後。"""
+    rank = {key: index for index, key in enumerate(ROW_ORDER)}
+    for row in rows:
+        row["label"] = DISPLAY_LABELS.get(row["key"], row["label"])
+    return sorted(rows, key=lambda r: rank.get(r["key"], len(ROW_ORDER)))
+
+
+def cetustek_download_cells(names, period: str, not_before: Optional[date] = None) -> dict[str, tuple[str, str]]:
+    """鯨躍每月下載：Drive 有「{期別}-2發票-{地區}.zip」（高雄由新竹複製一份）且是 not_before 以後下載的。"""
+    times = names if isinstance(names, dict) else {}
+    cells = {}
+    for area in AREAS:
+        name = f"{period}-2發票-{area}.zip"
+        if name not in names:
+            cells[area] = (FAIL, "Drive 沒有鯨躍發票檔")
+        elif too_early(times.get(name), not_before):
+            cells[area] = (FAIL, f"{run_date(times[name]):%m/%d} 下載；{_early_text(not_before)}")
+        else:
+            cells[area] = (OK, "已下載歸檔")
+    return cells
+
+
+def fixed_remit_row(period: str, status, err: str = "") -> dict:
+    """各區固定費用匯款（每月 10 日排程，匯上個月那欄）：只顯示、不在月初提醒。"""
+    label = "各區固定費用"
+    if status is None:
+        return make_row("fixed_remit", label, _error_cells(err), "", required=REMIT_AREAS, remind=False)
+    by_area = {s["area"]: s for s in status}
+    cells = {}
+    for area in AREAS:
+        item = by_area.get(area)
+        if area not in REMIT_AREAS or item is None:
+            cells[area] = (NA, "匯款給台北" if area == "台北" else "")
+        elif item["detail"] == "第72列沒有金額":
+            cells[area] = (NA, item["detail"])
+        else:
+            cells[area] = (OK if item["done"] else FAIL, item["detail"])
+    academy = by_area.get("學院")
+    note = "每月 10 日 04:00 排程匯款，月初不提醒" + (f"；學院：{academy['detail']}" if academy else "")
+    return make_row("fixed_remit", label, cells, "fixed_remit", required=REMIT_AREAS, note=note, remind=False,
+                    extra={"remit": {s["area"]: {"self_remit": s.get("self_remit"), "entries_only": s.get("entries_only")}
+                                     for s in status}})
 # 排入的鐘點以主控表「排程設定」month_start_queue 的時間為準；讀不到時用這個（2026-11-11 排程設定是 09:00）
 MONTH_START_QUEUE_HOUR = 9
 
@@ -454,17 +519,21 @@ def collect_rows(day: date, log: Callable[[str], None] = print, readers: Optiona
     cells = newebpay_invoice_cells(invoice, period) if invoice is not None else _error_cells(err)
     rows.append(make_row("newebpay_invoice", "藍新發票", _agent_wait(cells, waiting("newebpay")), "agent"))
 
-    ei_log, err = read("鯨躍發票更新Log", lambda: _read_master(EI_LOG_SHEET, "A:G"))
     cetustek_wait = waiting("cetustek_download")
+    names, err = read("鯨躍發票檔", lambda: _drive_names(f"{period}-2發票-"))
+    cells = cetustek_download_cells(names, period, day) if names is not None else _error_cells(err)
+    rows.append(make_row("cetustek_download", "鯨躍發票", _agent_wait(cells, cetustek_wait), "cetustek_download"))
+
+    ei_log, err = read("鯨躍發票更新Log", lambda: _read_master(EI_LOG_SHEET, "A:G"))
     cells = ei_log_cells(ei_log, "紙本發票更新", period, not_before=day) if ei_log is not None else _error_cells(err)
     rows.append(make_row("paper", "發票紙本", _agent_wait(cells, cetustek_wait), "invoice_update"))
     prize = previous_prize_period(period)
     if prize:
         cells = ei_log_cells(ei_log, "中獎發票更新", prize, not_before=day) if ei_log is not None else _error_cells(err)
-        rows.append(make_row("prize", f"發票中獎（{prize[4:6]}-{prize[6:]}）", _agent_wait(cells, cetustek_wait),
+        rows.append(make_row("prize", f"雙月中獎發票（{prize[4:6]}-{prize[6:]}）", _agent_wait(cells, cetustek_wait),
                              "invoice_update", extra={"prize_period": prize}))
     else:
-        rows.append(make_row("prize", "發票中獎", {a: (NA, "雙月沒有") for a in AREAS}, "",
+        rows.append(make_row("prize", "雙月中獎發票", {a: (NA, "雙月沒有") for a in AREAS}, "",
                              note=f"{period} 是雙月，沒有單月中獎發票"))
     cells = ei_log_cells(ei_log, "紙本發票PDF建檔", period, PDF_AREAS, not_before=day) if ei_log is not None \
         else _error_cells(err)
@@ -483,10 +552,18 @@ def collect_rows(day: date, log: Callable[[str], None] = print, readers: Optiona
 
     rows.append(fixed_expense_row(day, log, readers))
     rows += statement_rows(day, readers, tasks=tasks or [])
+
+    def read_remit():
+        from tools.finance_management.fixed_expense_transfer import remit_status
+
+        return remit_status(period)
+
+    remit, err = read("各區固定費用匯款", readers.get("各區固定費用匯款", read_remit))
+    rows.append(fixed_remit_row(period, remit, err))
     ignore_values, err = read("月初檢查不提醒", lambda: _read_master(IGNORE_SHEET, "A:D"))
     if err and "Unable to parse range" not in err and "HttpError 400" not in err:  # 還沒存過設定＝沒有這個分頁
         log(f"⚠️ {err}")
-    return apply_ignored(rows, read_ignored(ignore_values or []))
+    return order_rows(apply_ignored(rows, read_ignored(ignore_values or [])))
 
 
 # ── 不提醒：有些功能 Jenny 自己沒辦法完成（例如其他地區的富邦／元大明細），盤點照樣顯示 ❌，
@@ -697,13 +774,19 @@ def run_rows(rows: list[dict], day: date, create_task, log: Callable[[str], None
     messages: list[str] = []
     steps: list[str] = []
 
-    for key, label, target in MONTHLY_JOBS:  # 已退款 → 預收 → 儲值金結算 → 儲值金預收
-        for area in by_key.get(key, {}).get("todo", []):
-            try:
-                run_monthly(target, f"{period}-2", area, log)
-                messages.append(f"✅ {label}／{area}：完成")
-            except Exception as exc:
-                messages.append(f"❌ {label}／{area}：{str(exc)[:200]}")
+    def run_monthly_jobs(keys) -> None:
+        for key, label, target in MONTHLY_JOBS:
+            if key not in keys:
+                continue
+            for area in by_key.get(key, {}).get("todo", []):
+                try:
+                    run_monthly(target, f"{period}-2", area, log)
+                    messages.append(f"✅ {label}／{area}：完成")
+                except Exception as exc:
+                    messages.append(f"❌ {label}／{area}：{str(exc)[:200]}")
+
+    # 儲值金結算 → 儲值金預收 → 儲值金彙整 → 已退款 → 預收（2026-12-02 Jenny）
+    run_monthly_jobs(VIP_SOURCE_JOBS)
     if VIP_KEY in by_key:
         try:
             code = run_vip(day, log)
@@ -720,6 +803,9 @@ def run_rows(rows: list[dict], day: date, create_task, log: Callable[[str], None
             messages.append(f"✅ {VIP_LABEL}：完成" if code == 0 else f"❌ {VIP_LABEL}：失敗，請看執行日誌")
         except Exception as exc:
             messages.append(f"❌ {VIP_LABEL}：{exc}")
+    run_monthly_jobs([key for key, _label, _target in MONTHLY_JOBS if key not in VIP_SOURCE_JOBS])
+    if "cetustek_download" in by_key and "cetustek_download" not in steps:
+        steps.append("cetustek_download")  # 全區一起下載（每區登入一次），下載完自動更新紙本／中獎
     for key in ("revenue_cash_flow", "revenue_export"):
         row = by_key.get(key)
         if not row:
@@ -746,6 +832,9 @@ def run_rows(rows: list[dict], day: date, create_task, log: Callable[[str], None
             messages.append(f"❌ 固定費用：{exc}")
     for key in ("paper", "prize"):
         row = by_key.get(key)
+        if row and "cetustek_download" in by_key:
+            messages.append(f"ℹ️ {row['label']}：鯨躍下載完會自動更新，不另外執行")
+            continue
         for area in (row or {}).get("todo", []):
             try:
                 count = update_invoice(key, area, row.get("prize_period", period))
@@ -757,6 +846,15 @@ def run_rows(rows: list[dict], day: date, create_task, log: Callable[[str], None
                     messages.append(f"ℹ️ {row['label']}／{area}：Drive 還沒有鯨躍檔，改排入鯨躍下載")
                 else:
                     messages.append(f"❌ {row['label']}／{area}：{str(exc)[:200]}")
+    remit_row = by_key.get("fixed_remit")
+    for area in (remit_row or {}).get("todo", []):
+        info = remit_row.get("remit", {}).get(area, {})
+        if info.get("self_remit") or info.get("entries_only"):
+            messages.append(f"ℹ️ 各區固定費用／{area}：只需補寫分錄，請到【財報】各區固定費用匯款處理")
+            continue
+        task = create_task("fubon.fixed_expense_transfer", {"area": area, "month": period,
+                                                            "cdp_url": "http://127.0.0.1:9222"}, created_by=created_by)
+        messages.append(f"✅ 各區固定費用／{area}：已排入富邦匯款（{task.get('task_id', '')}），請在富邦核對後按確認")
     for key in ("fubon", "yuanta"):
         row = by_key.get(key)
         for area in (row or {}).get("todo", []):

@@ -16,9 +16,7 @@
 """
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Callable
-from zoneinfo import ZoneInfo
 
 import re
 
@@ -68,11 +66,10 @@ def _signed_total(items: list[dict]) -> int:
 
 
 def render(create_task: Callable, log: Callable[[str], None], username: str = "") -> None:
-    from tools.finance_management.monthly_checklist import previous_month
+    from tools.common.execution_month import month_input
 
-    this_month = datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y%m")
-    period = st.text_input("期別（YYYYMM，預設上個月）", value=previous_month(this_month),
-                           key=f"{PREFIX}_period").strip()
+    # 2026-12-02 Jenny：填執行月份（12 月匯就填 202612），匯款期別＝上個月那欄由程式換算
+    _month, period = month_input(f"{PREFIX}_exec_month", what="匯款期別：行銷費用總表")
     st.caption("選擇地區按「盤點」→ 勾選科目 → 「新增分錄」只寫台北／各區富邦更新分錄；"
                "「富邦匯款給台北」另外選地區（預設台中），匯完自動同步明細、補分錄、回填第74列。")
     st.caption("每月 10 日 04:00 排程（排程設定 fixed_expense_remit）會自動盤點高雄以外各區並排入富邦匯款。")

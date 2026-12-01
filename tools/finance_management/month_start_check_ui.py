@@ -1,15 +1,15 @@
-"""【整合執行】月初（1日所有排程）：輸入期別（上個月）→ 盤點（每個功能 × 各地區）→
+"""【整合執行】月初（1日所有排程）：輸入執行月份（程式換算成上個月的期別）→ 盤點（每個功能 × 各地區）→
 沒完成的功能預設打勾（可全選）→ 執行：能在 Tools App 直接做的直接做，要 Mac 的排入本機 Agent。"""
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 from typing import Callable
-from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
 
 from tools.finance_management import month_start_check as chk
+from tools.common.execution_month import month_input
 from tools.finance_management.batch_ui_common import checked, reset_select_all, select_all_controls
 
 PREFIX = "month_start_check"
@@ -30,6 +30,8 @@ def _how(row: dict) -> str:
     return {"monthly": "這裡直接跑（只跑沒完成的地區）", "vip": "這裡直接跑（排在結算／預收之後）",
             "fixed": "直接新增到請款記錄", "invoice_update": "讀 Drive 直接更新（沒有鯨躍檔就排入鯨躍下載）",
             "pdf": "排入本機 Agent（要鯨躍驗證碼）",
+            "cetustek_download": "排入本機 Agent（全區下載、每區登入一次；下載完自動更新紙本／中獎、台中統編PDF）",
+            "fixed_remit": "排入富邦匯款（每月 10 日排程也會做，月初不提醒）",
             "agent": "排入本機 Agent（藍新收退款／發票／帳務勾哪個做哪個，每區登入一次）",
             "cash_gap": "同時勾「藍新發票」：等本機 Agent 查完藍新發票金額再算；沒勾：按執行就直接重算",
             "revenue_batch": "這裡直接補跑未完成地區；⑥–⑩與搬入營收總表＋財報分開執行",
@@ -55,12 +57,11 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
                "— 這區不用做（藍新查無發票算 ❌；確定沒有發票就到「不提醒設定」勾掉）。全部地區都完成會在「完成」欄打 ✅。"
                "沒完成的功能預設打勾，按「執行」只補做沒完成的地區。"
                "（1 日 02:00～23:00 排程也會每小時檢查並提醒，固定費用、儲值金彙整沒做會自動補做。）")
-    today = datetime.now(ZoneInfo("Asia/Taipei")).date()
-    period = st.text_input("期別（YYYYMM，預設上個月；11/1 做 202610）", value=chk.previous_period(today),
-                           key=f"{prefix}_period").strip()
+    # 2026-12-02 Jenny：填執行月份（12/1 做就填 202612），程式換算成上個月的期別
+    _month, period = month_input(f"{prefix}_exec_month", what="月初工作：期別")
     if st.button("🔍 盤點", key=f"{prefix}_run", type="primary"):
-        if len(period) != 6 or not period.isdigit() or not 1 <= int(period[4:]) <= 12:
-            st.error("期別請輸入 YYYYMM，例如 202610")
+        if not period:
+            st.error("執行月份請輸入 YYYYMM，例如 202612")
             return
         with st.spinner("讀取月排程 Log、儲值金紀錄、藍新／鯨躍紀錄、請款記錄、本機 Agent 任務中…"):
             st.session_state[f"{prefix}_result"] = (period, chk.collect_rows(first_day_after(period), log=log))
@@ -119,8 +120,8 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
     selected = [r for r, flag in zip(rows, edited[RUN_COLUMN]) if flag and r["runnable"]]
     for row in (r for r, flag in zip(rows, edited[RUN_COLUMN]) if flag and not r["runnable"]):
         st.caption(f"「{row['label']}」{'已完成' if row['done'] else '已排入或執行中'}，不會重複執行。")
-    st.caption("執行順序：月排程 → 儲值金彙整 → 財報營收⑥–⑩ → 搬入營收總表＋財報 → 固定費用 → "
-               "紙本／中獎更新 → 排入本機 Agent（富邦／元大、台中PDF、藍新、鯨躍、現金缺口）。"
+    st.caption("執行順序：儲值金結算 → 儲值金預收 → 儲值金彙整 → 已退款 → 預收 → 財報營收⑥–⑩ → 搬入營收總表＋財報 → "
+               "固定費用 → 紙本／中獎更新 → 排入本機 Agent（各區固定費用、富邦／元大、台中PDF、藍新、鯨躍、現金缺口）。"
                "月排程與儲值金要幾分鐘，請勿關閉頁面。")
     if st.button(f"▶️ 執行勾選的 {len(selected)} 個功能", key=f"{prefix}_do", disabled=not selected):
         with st.spinner("執行中…"):
