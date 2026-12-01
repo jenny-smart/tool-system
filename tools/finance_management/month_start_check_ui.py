@@ -31,7 +31,7 @@ def _how(row: dict) -> str:
             "fixed": "直接新增到請款記錄", "invoice_update": "讀 Drive 直接更新（沒有鯨躍檔就排入鯨躍下載）",
             "pdf": "排入本機 Agent（要鯨躍驗證碼）",
             "cetustek_download": "排入本機 Agent（全區下載、每區登入一次；下載完自動更新紙本／中獎、台中統編PDF）",
-            "fixed_remit": "台中／桃園／新竹排入富邦匯款（10 日排程也會排入）；高雄及學院直接寫台北財報分錄",
+            "fixed_remit": "高雄及學院直接寫台北財報分錄；台中／桃園／新竹勾選「富邦匯款」才排入",
             "fixed_mail": "查信後新增到請款記錄／台北（5／8／10 日排程也會查）",
             "agent": "排入本機 Agent（藍新收退款／發票／帳務勾哪個做哪個，每區登入一次）",
             "cash_gap": "同時勾「藍新發票」：等本機 Agent 查完藍新發票金額再算；沒勾：按執行就直接重算",
@@ -130,9 +130,15 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
                    "固定費用（辦公室租金／管理費）→ 紙本／中獎更新 → "
                    "排入本機 Agent（富邦／元大、台中PDF、藍新、鯨躍、現金缺口）。"
                    "月排程與儲值金要幾分鐘，請勿關閉頁面。")
+    remit = False
+    if any(r["key"] == "fixed_remit" for r in selected):
+        # 2026-12-02 Jenny：各區固定費用的富邦匯款要勾選才排入（不勾只寫高雄及學院分錄）
+        remit = st.checkbox("同時排入台中／桃園／新竹富邦匯款給台北（排入本機 Agent，在富邦核對後按確認）",
+                            value=False, key=f"{prefix}_remit")
     if st.button(f"▶️ 執行勾選的 {len(selected)} 個功能", key=f"{prefix}_do", disabled=not selected):
         with st.spinner("執行中…"):
-            messages = chk.run_rows(selected, day, create_task, log=log, created_by=username or "月初整合執行")
+            messages = chk.run_rows(selected, day, create_task, log=log, created_by=username or "月初整合執行",
+                                    options={"remit": remit})
         for message in messages:
             (st.error if message.startswith("❌") else st.success if message.startswith("✅") else st.info)(message)
         st.caption("本機 Agent 的項目需要一點時間，稍後再按一次「盤點」確認。")

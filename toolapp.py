@@ -3843,20 +3843,19 @@ def run_vip_full_pipeline(*, month="", start_date=None, end_date=None, area="全
 # 若在排程設定改了時間，這裡的標示要一起改。
 INTEGRATED_CYCLES = {
     "【整合執行】月度盤點": ("每月", "每月1、5、10、15、20日 17:00"),
+    "【整合執行】台北固定費用（眾點／震旦行／Amazon）": ("每月", "每月5、8、10日 09:00 查信"),
+    "【整合執行】各區固定費用": ("每月", "每月10日 10:00（匯款要勾選）"),
     "【整合執行】清潔異動已備妥": ("每週", "每週二、五 10:20 盤點"),
     "【整合執行】富邦內部請款": ("每週", "每週二、五 10:40 盤點"),
     "【整合執行】月初（1日所有排程）": ("每月", "每月1日（全部月初工作盤點）"),
     "【整合執行】月初藍新＋鯨躍 → 現金缺口": ("每月", "每月1日 07:00"),
     "【整合執行】月初藍新發票補查＋現金缺口重算": ("每月", "每月1日 09:00"),
-    "【整合執行】台北固定費用（眾點／震旦行／Amazon）": ("每月", "每月5、8、10日 09:00"),
-    "【整合執行】各區固定費用": ("每月", "每月5、10日 09:30（各區匯款 10日 04:00）"),
     "【整合執行】儲值金完整流程（複製＋轉檔＋搬運＋套用公式）": ("每月", "每月1日 00:40"),
     "【整合執行】財報營收｜⑥–⑩ 金流對帳": ("每月", "每月1日 09:00 起，藍新收退款＋鯨躍發票＋富邦明細完成後（09:00～19:30 每30分鐘檢查）"),
     "【整合執行】財報營收｜⑪–⑬ 搬入營收總表＋財報": ("每月", "每月・手動（無排程）"),
     "【整合執行】工具包押金（彙整＋打勾＋比對異常＋Y／B1）": ("每月", "每月1日 03:10"),
     "【整合執行】年度review（預估公式調整＋隱藏欄位）": ("每月", "每月1日 03:30"),
     "【整合執行】固定費用（辦公室租金）": ("每月", "每月1日 03:20"),
-    "【整合執行】各區固定費用匯款（每月10日）": ("每月", "每月10日 10:00"),
     "【整合執行】會計事務所費用確認": ("每月", "單月10日 09:20"),
     "【整合執行】鯨躍字軌完整流程（財政部下載＋匯入＋配號）": ("每月", "雙月18日 10:00"),
 }
@@ -3875,20 +3874,19 @@ FINANCE_TASKS = [
     # 整合執行：都先「盤點」目前可做的項目（預設打勾、可全選）再執行。
     # 依執行週期（每日／每週／每月）排列，下拉選單會分組並在名稱後標示排程（見 INTEGRATED_CYCLES）
     {"name": "【整合執行】月度盤點", "handler": None, "enabled": True},
+    {"name": "【整合執行】台北固定費用（眾點／震旦行／Amazon）", "handler": None, "enabled": True},
+    {"name": "【整合執行】各區固定費用", "handler": None, "enabled": True},
     {"name": "【整合執行】清潔異動已備妥", "handler": None, "enabled": True},
     {"name": "【整合執行】富邦內部請款", "handler": None, "enabled": True},
     {"name": "【整合執行】月初（1日所有排程）", "handler": None, "enabled": True},
     {"name": "【整合執行】月初藍新＋鯨躍 → 現金缺口", "handler": None, "enabled": True},
     {"name": "【整合執行】月初藍新發票補查＋現金缺口重算", "handler": None, "enabled": True},
-    {"name": "【整合執行】台北固定費用（眾點／震旦行／Amazon）", "handler": None, "enabled": True},
-    {"name": "【整合執行】各區固定費用", "handler": None, "enabled": True},
     {"name": "【整合執行】儲值金完整流程（複製＋轉檔＋搬運＋套用公式）", "handler": run_vip_full_pipeline, "enabled": True},
     {"name": "【整合執行】財報營收｜⑥–⑩ 金流對帳", "handler": None, "enabled": True},
     {"name": "【整合執行】財報營收｜⑪–⑬ 搬入營收總表＋財報", "handler": None, "enabled": True},
     {"name": "【整合執行】工具包押金（彙整＋打勾＋比對異常＋Y／B1）", "handler": run_deposit_report_all, "enabled": True},
     {"name": "【整合執行】年度review（預估公式調整＋隱藏欄位）", "handler": run_review_monthly, "enabled": True},
     {"name": "【整合執行】固定費用（辦公室租金）", "handler": None, "enabled": True},
-    {"name": "【整合執行】各區固定費用匯款（每月10日）", "handler": None, "enabled": True},
     {"name": "【整合執行】會計事務所費用確認", "handler": None, "enabled": True},
     {"name": "【整合執行】鯨躍字軌完整流程（財政部下載＋匯入＋配號）", "handler": queue_cetustek_full_pipeline, "enabled": True},
     # 雲端執行：盤點（含 VIP待退券歸零金額）→ 勾選 → 執行，不排給 Mac Agent
@@ -4457,7 +4455,7 @@ MONTH_MID_PAGES = {
                             "排程每月 5、8、10 日查信；台灣連線在【整合執行】月度盤點。"),
     "【整合執行】各區固定費用": (("fixed_remit",), "各區固定費用（期別＝上個月）：台中／桃園／新竹讀行銷費用總表期別那欄，10 日匯款並加入台北財報分錄；"
                              "高雄及學院在期別單月加入台北財報分錄（當月＋次月），學院顯示在台北欄。"
-                             "排程：5、10 日 09:30 寫高雄及學院分錄；10 日 04:00 排入各區富邦匯款；10 日還沒完成會提醒。"),
+                             "排程：10 日 10:00 寫高雄及學院分錄並提醒待匯款；台中／桃園／新竹的富邦匯款要在下方勾選才排入。"),
 }
 if system_type == "finance_management" and selected_function in MONTH_MID_PAGES:
     st.markdown("</div>", unsafe_allow_html=True)
@@ -4511,15 +4509,6 @@ if system_type == "finance_management" and selected_function == "【整合執行
     render_fixed_expense_batch = fresh_module("tools.finance_management.fixed_expense_batch_ui").render
 
     render_fixed_expense_batch(create_local_agent_task, add_log, st.session_state.get("username", ""))
-    LOG_PLACEHOLDER = st.empty()
-    render_log()
-    st.stop()
-
-if system_type == "finance_management" and selected_function == "【整合執行】各區固定費用匯款（每月10日）":
-    st.markdown("</div>", unsafe_allow_html=True)
-    render_fixed_remit_batch = fresh_module("tools.finance_management.fixed_remit_batch_ui").render
-
-    render_fixed_remit_batch(create_local_agent_task, add_log, st.session_state.get("username", ""))
     LOG_PLACEHOLDER = st.empty()
     render_log()
     st.stop()
