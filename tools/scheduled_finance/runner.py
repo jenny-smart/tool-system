@@ -6,9 +6,8 @@
 target：
   fixed_expense           固定費用：台北當月租金／管理費、台中單月當月＋下月租金
   fixed_expense_mail      台北查信（AWS／震旦／眾點／台灣連線），期別＝上個月；最後一次（10 日）還缺就建提醒
-  fixed_expense_remit     【整合執行】各區固定費用匯款：台中／桃園／新竹看行銷總表、學院 47911 固定，
-                          排入 Mac 富邦匯款給台北；台中單月另外檢查台中固定費用請款
-                          （2026-11-09 Jenny：排程不跑高雄，高雄到 Tools App 手動勾選執行）
+  fixed_expense_remit     【整合執行】各區固定費用（10 日 10:00）：高雄及學院期別單月寫台北財報分錄；
+                          台中／桃園／新竹只盤點＋提醒（富邦匯款要在 Tools App 勾選才排入）；台中單月檢查台中固定費用請款
   vip_full_pipeline       【儲值金】完整流程（上個月）
   revenue_reconcile       四區財報營收 ⑥–⑩（1 日每 30 分鐘檢查：藍新收退款、鯨躍發票好了才跑，已完成不重跑）
   deposit_report          工具包押金：前月（覆蓋）＋當月統計 → 依統計月份打勾 → 比對異常 → 比對 Y／B1
@@ -18,7 +17,6 @@ target：
   cash_gap_check          全區現金缺口 → 預收款金額 → 貼 review「現金缺口」區塊 → 列出還沒有數字的項目
   cash_gap_followup       同上（2～10 日重算；上游晚做的數字會補進來），還缺就建提醒
   month_start_check       月初檢查
-  month_mid_check         每月 5 日／10 日：台北固定費用（眾點／震旦行／Amazon）查信、各區固定費用（高雄及學院分錄＋盤點）
   accounting_reminder     會計事務所費用確認提醒
   mof_serial              鯨躍字軌（下個月要用的那期，雙月 18 日執行）：盤點各區是否已配號 → 排入財政部登入＋完整流程，提醒登入
   mof_serial_check        字軌未完成提醒
@@ -39,7 +37,7 @@ TW_TZ = ZoneInfo("Asia/Taipei")
 TARGETS = ("month_start", "month_start_queue", "month_start_queue_early", "prepaid_amount", "review_monthly", "fixed_expense", "fixed_expense_mail",
            "fixed_expense_remit", "vip_full_pipeline", "cash_gap", "cash_gap_check", "cash_gap_followup",
            "revenue_reconcile", "deposit_report", "month_start_check", "accounting_reminder", "mof_serial",
-           "mof_serial_check", "monthly_checklist", "month_mid_check")
+           "mof_serial_check", "monthly_checklist")
 REMIND_CALENDAR_ID = "jenny@hers.com.tw"
 
 
@@ -161,41 +159,6 @@ def run_fixed_expense(today: date) -> int:
     return 0
 
 
-def run_month_mid_check(today: date) -> int:
-    """每月 5 日／10 日（2026-12-02 Jenny）：期別＝上個月
-    - 台北固定費用（眾點／震旦行／Amazon）：還沒新增的查信新增到請款記錄／台北
-    - 各區固定費用：高雄及學院期別單月直接加入台北財報分錄（當月＋次月）；
-      台中／桃園／新竹只盤點（10 日由 fixed_expense_remit 排入富邦匯款）
-    10 日（當月最後一次）還沒完成的建行事曆提醒。"""
-    from tools.finance_management import month_start_check as chk
-
-    day = today.replace(day=1)
-    period = previous_period(day)
-    rows = chk.collect_mid_rows(day, log=log)
-    by_key = {r["key"]: r for r in rows}
-    ran = False
-    if by_key.get("fixed_mail", {}).get("runnable"):
-        chk.run_rows([by_key["fixed_mail"]], day, lambda *a, **k: {}, log=log, created_by="排程系統")
-        ran = True
-    remit = by_key.get("fixed_remit")
-    if remit and any(col in remit["todo"] for col in chk.FIXED_AMOUNT_COLUMNS.values()):
-        messages: list[str] = []
-        chk.run_fixed_amount_entries(remit, period, messages)
-        for message in messages:
-            log(message)
-        ran = True
-    if ran:
-        rows = chk.collect_mid_rows(day, log=log)
-    todo = [r for r in rows if not r["done"]]
-    for row in rows:
-        log(f"{row['label']}：{chk.summary_text(row)}")
-    if todo and today.day >= 10:
-        body = "\n".join(f"・{r['label']}：{chk.summary_text(r)}" for r in todo)
-        remind(f"【固定費用】{len(todo)} 項還沒完成", body +
-               "\n\n到 Tools App【整合執行】台北固定費用／各區固定費用 處理。", "【固定費用】")
-    return 0
-
-
 def fixed_expense_mail_is_last_run(today: date, rule=None, is_workday=None) -> bool:
     """今天是不是這個月最後一次台北查信：主控表「排程設定」fixed_expense_mail 日期欄的最後一天
     （目前 5,8,10 → 10 日），遇例假日提前時以實際執行的工作日為準（例：2027/1/10 週日 → 1/8 就算最後一次）。"""
@@ -230,59 +193,44 @@ SCHEDULE_SKIP_AREAS = ("高雄",)
 
 
 def run_fixed_expense_remit(today: date) -> int:
-    """每月 10 日【整合執行】各區固定費用匯款：
-    - 台中／桃園／新竹：行銷費用總表第72列有金額、第74列空白；高雄 40000、學院 47911 固定匯給台北（內勤薪資）
-      已匯款（第74列有日期或台北財報已有同批分錄）的略過，其餘排入 Mac 富邦匯款（在富邦核對後按確認）或只提醒
-    - 台中（單月）：另外檢查台中固定費用請款（租金當月＋隔月、電費）是否已新增到請款記錄；電費要輸入金額，缺就提醒
-    期別：匯款＝上個月（費用月份；2026-12-02 Jenny：記帳月份 12 月 → 讀行銷費用總表 2026.11 欄、說明寫 2026.11；
-    高雄／學院雙月記帳記上月＋當月）；台中固定費用請款＝當月。"""
-    from tools.finance_management.fixed_expense_transfer import remit_status
-    from tools.finance_management.monthly_checklist import previous_month
+    """每月 10 日 10:00【整合執行】各區固定費用（2026-12-02 Jenny：不在凌晨跑、匯款要在 Tools App 勾選才排入）：
+    - 高雄及學院：期別單月直接加入台北財報分錄（當月＋次月），不經銀行
+    - 台中／桃園／新竹：讀行銷費用總表期別那欄，只盤點；待匯款的建提醒，到 Tools App 勾「富邦匯款」執行
+    - 台中（單月）：檢查台中固定費用請款（租金當月＋次月、電費）是否已新增，缺就一起提醒
+    期別＝上個月（費用月份）；台中固定費用請款＝當月。"""
+    from tools.finance_management import month_start_check as chk
     from tools.finance_management.taichung_fixed_expense import taichung_status
-    from tools.scheduling.schedule_settings import MODE_QUEUE, get_mode
 
+    day = today.replace(day=1)
     month = today.strftime("%Y%m")
-    period = previous_month(month)
-    log(f"記帳月份：{month}；匯款費用期別：{period}（上個月）；台中固定費用請款期別：{month}")
-    # 高雄／學院（固定金額）由 month_mid_check 直接寫台北財報分錄，這裡只排台中／桃園／新竹的富邦匯款
-    status = [s for s in remit_status(period) if s["area"] not in SCHEDULE_SKIP_AREAS and not s.get("fixed")]
-    log("排程不跑：" + "、".join(SCHEDULE_SKIP_AREAS))
-    ready = [s for s in status if not s["done"]]
-    for s in status:
-        log(f"{s['area']}：{s['detail']}" + (f"（{s['total']:,}）" if s["total"] else ""))
-    lines = [f"匯款期別 {period[:4]}.{period[4:]}"] if ready else []
-    lines += [f"{s['area']}：{s['total']:,}（{s['memo']}）" + ("｜學院自己轉帳，收到後寫入台北分錄" if s.get("self_remit") else "")
-             for s in ready]
-    notes = []
+    period = previous_period(day)
+    rows = {r["key"]: r for r in chk.collect_mid_rows(day, log=log)}
+    remit = rows.get("fixed_remit")
+    if remit and any(col in remit["todo"] for col in chk.FIXED_AMOUNT_COLUMNS.values()):
+        messages: list[str] = []
+        chk.run_fixed_amount_entries(remit, period, messages)
+        for message in messages:
+            log(message)
+        remit = {r["key"]: r for r in chk.collect_mid_rows(day, log=log)}.get("fixed_remit")
+    lines = []
+    if remit:
+        log(f"{remit['label']}：{chk.summary_text(remit)}")
+        lines = [f"{area}：{remit['cells'][area][1]}" for area in remit["todo"]]
     try:
         tc = taichung_status(month)
         if tc["applicable"] and tc["missing"]:
-            notes.append("台中固定費用請款還沒新增：" + "、".join(tc["missing"]) +
+            lines.append("台中固定費用請款還沒新增：" + "、".join(tc["missing"]) +
                          ("（電費要輸入金額）" if tc["electricity_missing"] else ""))
     except Exception as exc:
-        notes.append(f"台中固定費用請款檢查失敗：{exc}")
-    for note in notes:
-        log("⚠️ " + note)
-    if not ready and not notes:
+        lines.append(f"台中固定費用請款檢查失敗：{exc}")
+    if not lines:
         return 0
-    queued = 0
-    if ready and get_mode("fixed_expense_remit", MODE_QUEUE) == MODE_QUEUE:
-        from tools.local_agent_queue import create_task
-
-        for s in ready:
-            if s.get("self_remit") or s.get("entries_only"):  # 學院自己轉帳／已匯只缺分錄：不匯款，只提醒
-                continue
-            task = create_task("fubon.fixed_expense_transfer",
-                               {"area": s["area"], "month": period, "cdp_url": "http://127.0.0.1:9222"},
-                               created_by="排程系統")
-            queued += 1
-            log(f"已排入：{s['area']} 富邦匯款給台北（{task.get('task_id', '')}）")
-    title = (f"【固定費用匯款】已排入 {queued} 區富邦匯款，請在富邦核對後按確認" if queued
-             else f"【固定費用匯款】{len(ready)} 區待匯款，請確認後執行" if ready
-             else "【固定費用匯款】台中固定費用請款待處理")
-    body = "\n".join(lines + notes) + "\n\n到 Tools App【整合執行】各區固定費用匯款（每月10日）處理。"
-    remind(title, body, "【固定費用匯款】")
+    remind(f"【各區固定費用】期別 {period[:4]}.{period[4:]} 還有 {len(lines)} 項待處理",
+           "\n".join(lines) + "\n\n到 Tools App【整合執行】各區固定費用 盤點，勾選「富邦匯款」排入 Mac 匯款。",
+           "【各區固定費用】")
     return 0
+
+
 def run_month_start(today: date) -> int:
     """05:00：排入月初整合執行，再做月初檢查（同時段同 workflow 只能派送一次，所以合併）。
     藍新每月 1 日 08:00 才寄手續費發票，所以不在半夜排。"""

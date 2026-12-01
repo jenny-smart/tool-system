@@ -114,5 +114,9 @@ def test_finance_rows_advance_on_holiday():
             ["fixed_expense_mail", "x", "09:00", "每月", "5,8,10", "照跑"],
             ["accounting_reminder", "x", "10:00", "單月", "10", "照跑"]]
     ss._upgrade_outdated_rows(Svc(), "id", rows, log=lambda *_: None)
+    new = {r[1]: r for r in ss.DEFAULT_ROWS}["fixed_expense_remit"]
     assert [(d["range"], d["values"][0]) for d in written] == [
+        # 2026-12-02：各區固定費用 04:00 → 10:00（名稱、執行方式、備註一起換新預設）
+        ("'排程設定'!C2:D2", new[2:4]), ("'排程設定'!H2:I2", new[7:9]),
         ("'排程設定'!F2:G2", ["10", "提前"]), ("'排程設定'!F3:G3", ["5,8,10", "提前"]), ("'排程設定'!F4:G4", ["10", "提前"])]
+    assert new[3] == "10:00"

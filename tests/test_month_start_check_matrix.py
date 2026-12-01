@@ -584,26 +584,13 @@ def test_odd_period_kaohsiung_and_academy_in_remit_row():
     assert row["todo"] == ["台北", "桃園", "高雄"] and row["runnable"] and "2026/11、2026/12" in row["note"]
     assert row["cells"]["台北"][1].startswith("學院：")
     calls, queued = [], []
-    messages = chk.run_rows([row], day, lambda a, p, created_by: queued.append((a, p["area"])) or {"task_id": "q"},
-                            log=lambda _t: None,
-                            runners={"fixed_amount": lambda p, a: calls.append((p, a)) or {"statement_rows": 2}})
+    runners = {"fixed_amount": lambda p, a: calls.append((p, a)) or {"statement_rows": 2}}
+    create = lambda a, p, created_by: queued.append((a, p["area"])) or {"task_id": "q"}  # noqa: E731
+    # 沒勾「富邦匯款」：只寫高雄及學院分錄，不匯款（2026-12-02）
+    messages = chk.run_rows([row], day, create, log=lambda _t: None, runners=runners)
+    assert queued == [] and any("沒有勾選「富邦匯款」" in m for m in messages)
+    assert calls == [("202611", "學院"), ("202611", "高雄")]
+    chk.run_rows([row], day, create, log=lambda _t: None, runners=runners, options={"remit": True})
     assert queued == [("fubon.fixed_expense_transfer", "桃園")]
-    assert calls == [("202611", "學院"), ("202611", "高雄")] and all(m.startswith("✅") for m in messages)
 
 
-def test_mid_month_schedule_auto_runs_mail_and_kaohsiung_then_reminds_on_10th(monkeypatch):
-    from tools.scheduled_finance import runner
-
-    mid = [chk.make_row("fixed_mail", "台北固定費用", {"台北": (chk.FAIL, "")}, "fixed_mail", required=("台北",), remind=False),
-           chk.make_row("fixed_remit", "各區固定費用", {"桃園": (chk.FAIL, ""), "高雄": (chk.FAIL, "")}, "fixed_remit",
-                        required=("桃園", "高雄"))]
-    entries = []
-    monkeypatch.setattr(chk, "run_fixed_amount_entries", lambda row, period, messages, runner=None: entries.append(period))
-    monkeypatch.setattr(chk, "collect_mid_rows", lambda day, log=None: mid)
-    ran, reminded = [], []
-    monkeypatch.setattr(chk, "run_rows", lambda rows, day, create_task, **k: ran.append([r["key"] for r in rows]) or [])
-    monkeypatch.setattr(runner, "remind", lambda title, body, prefix: reminded.append(title))
-    runner.run_month_mid_check(date(2026, 12, 5))
-    assert ran == [["fixed_mail"]] and entries == ["202611"] and reminded == []  # 各區匯款不在這裡排；5 日不提醒
-    runner.run_month_mid_check(date(2026, 12, 10))
-    assert reminded and "2 項" in reminded[0]
