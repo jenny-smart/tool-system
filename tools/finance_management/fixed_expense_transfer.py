@@ -27,7 +27,8 @@ from tools.finance_management.statement_registry import (
 
 TOOL_NAME = "各區固定費用匯款"
 AREAS = ("台中", "桃園", "新竹", "高雄", "學院")
-# 2026-11 Jenny：高雄、學院不看行銷費用總表，每月固定匯給台北（台北內勤薪資的減項）。
+# 2026-11 Jenny：高雄、學院不看行銷費用總表，固定匯給台北（台北內勤薪資的減項）。
+# 2026-12-02 Jenny：每雙月記錄上月＋當月（見 fixed_amount_plan）。
 # (金額, 科目, 是否寫地區富邦更新)：2026-11-05 Jenny：高雄不跑富邦更新、學院沒有財報 → 都只記台北。
 FIXED_AMOUNT_AREAS: dict[str, tuple[int, str, bool]] = {
     "高雄": (40000, "內勤薪資", False),
@@ -175,31 +176,49 @@ def _build_plan(
     return _make_plan(period, area, total, transfer_mark, source_items, [area], lenient=lenient)
 
 
-def fixed_amount_plan(period: str, area: str) -> dict[str, object]:
-    """高雄／學院：每月固定金額匯給台北。台北富邦更新 E 欄記 −金額（內勤薪資減項）；
-    高雄不跑富邦更新、學院沒有財報，都不記地區分錄。"""
+FIXED_AMOUNT_SKIP_DETAIL = "單月不記（雙月記上月＋當月）"
+
+
+def _previous_period(period: str) -> str:
+    year, month = int(period[:4]), int(period[4:6])
+    return f"{year - 1}12" if month == 1 else f"{year}{month - 1:02d}"
+
+
+def fixed_amount_plan(period: str, area: str) -> dict[str, object] | None:
+    """高雄／學院：固定金額匯給台北。台北富邦更新 E 欄記 −金額（內勤薪資減項）；
+    高雄不跑富邦更新、學院沒有財報，都不記地區分錄。
+    2026-12-02 Jenny：每雙月記錄上月＋當月兩個月的費用（例 202612 記 2026.11、2026.12）；單月不記（回傳 None）。"""
+    if int(period[4:6]) % 2 == 1:
+        return None
     amount, subject, has_report = FIXED_AMOUNT_AREAS[area]
-    ym = f"{period[:4]}.{period[4:]}"
-    if area == "學院":
-        items = [(name, value) for name, value in ACADEMY_ITEMS]
-        taipei_rows = [[False, "", "", "", -value, "", "", "", name, "", "", f"{ym}-{name}"] for name, value in items]
-        area_rows: list = []
-    else:
-        items = [(subject, amount)]
-        label = f"{ym}-{subject}-{area}"
-        taipei_rows = [[False, "", "", "", -amount, "", "", "", subject, "", "", label]]
-        area_rows = [[False, "", "", "", amount, "", "", "", subject, "", "", label]] if has_report else []
+    months = (_previous_period(period), period)
+    items: list[tuple[str, int]] = []
+    taipei_rows: list = []
+    area_rows: list = []
+    for month in months:
+        ym = f"{month[:4]}.{month[4:]}"
+        if area == "學院":
+            for name, value in ACADEMY_ITEMS:
+                items.append((f"{ym} {name}", value))
+                taipei_rows.append([False, "", "", "", -value, "", "", "", name, "", "", f"{ym}-{name}"])
+        else:
+            label = f"{ym}-{subject}-{area}"
+            items.append((f"{ym} {subject}", amount))
+            taipei_rows.append([False, "", "", "", -amount, "", "", "", subject, "", "", label])
+            if has_report:
+                area_rows.append([False, "", "", "", amount, "", "", "", subject, "", "", label])
+    first = months[0]
     return {
         "period": period,
         "area": area,
         "report_area": area if has_report else "",
         "source_areas": [area],
-        "total": amount,
+        "total": sum(value for _name, value in items),
         "transfer_mark": "",
         "eligible": True,
         "fixed_amount": True,
         "self_remit": area in SELF_REMIT_AREAS,
-        "memo": f"{period[:4]}/{period[4:]}{subject}",
+        "memo": f"{first[:4]}/{first[4:]}＋{period[4:]}{subject}",
         "items": [{"row_number": 0, "subject": name, "amount": value} for name, value in items],
         "taipei_rows": taipei_rows,
         "area_rows": area_rows,
@@ -690,8 +709,10 @@ def remit_status(period: str) -> list[dict[str, object]]:
                        "fixed": bool(plan.get("fixed_amount")), "self_remit": bool(plan.get("self_remit")),
                        "entries_only": entries_only, "done": done, "detail": detail, "plan": plan})
     for area in preview.get("skipped_areas") or []:
-        result.append({"area": area, "total": 0, "memo": "", "fixed": False, "self_remit": False,
-                       "entries_only": False, "done": True, "detail": "第72列沒有金額", "plan": None})
+        fixed = area in FIXED_AMOUNT_AREAS
+        result.append({"area": area, "total": 0, "memo": "", "fixed": fixed, "self_remit": area in SELF_REMIT_AREAS,
+                       "entries_only": False, "done": True,
+                       "detail": FIXED_AMOUNT_SKIP_DETAIL if fixed else "第72列沒有金額", "plan": None})
     return result
 
 

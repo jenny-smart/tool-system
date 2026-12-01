@@ -142,7 +142,7 @@ def fixed_remit_row(period: str, status, err: str = "") -> dict:
         item = by_area.get(area)
         if area not in REMIT_AREAS or item is None:
             cells[area] = (NA, "匯款給台北" if area == "台北" else "")
-        elif item["detail"] == "第72列沒有金額":
+        elif item["detail"] in ("第72列沒有金額", "單月不記（雙月記上月＋當月）"):
             cells[area] = (NA, item["detail"])
         else:
             cells[area] = (OK if item["done"] else FAIL, item["detail"])

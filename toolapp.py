@@ -3080,10 +3080,12 @@ def run_lemon_prepaid_amount(*, month="", start_date=None, end_date=None, area="
 def run_taipei_fixed_expense_billing(*, month="", start_date=None, end_date=None, area="全區", selected_rows=None):
     from tools.finance_management.taipei_fixed_expense import submit_taipei_fixed_expenses
 
-    period = (month or "").strip()
-    if not re.fullmatch(r"\d{6}", period):
-        raise ValueError("請輸入 6 位數期別（YYYYMM），例如 202608")
-    result = submit_taipei_fixed_expenses(period)
+    # 2026-12-02 Jenny：欄位是記帳月份；辦公室租金／管理費記當月，其他（查信項目）都是前一個月的費用，
+    # submit_taipei_fixed_expenses 的 period＝費用期別（前一個月）
+    booking = (month or "").strip()
+    if not data_month(booking):
+        raise ValueError("請輸入 6 位數記帳月份（YYYYMM），例如 202612")
+    result = submit_taipei_fixed_expenses(data_month(booking))
     detail = "、".join(
         f"{item['label']}={item['amount'] if item['amount'] is not None else ('略過' if item['status'].startswith('略過') else '失敗')}"
         for item in result["items"]
@@ -4944,22 +4946,24 @@ with date_col:
                 "下方 5 列（每次執行覆蓋最新金額）。"
             )
         elif selected_function == "【財報】台北固定費用請款":
-            st.markdown('<div class="field-label">📆 期別</div>', unsafe_allow_html=True)
+            st.markdown('<div class="field-label">📆 記帳月份</div>', unsafe_allow_html=True)
             period = st.text_input(
-                "期別",
+                "記帳月份",
                 value=today_date.strftime("%Y%m"),
-                placeholder="例如：202608",
+                placeholder="例如：202612",
                 label_visibility="collapsed",
-                key="finance_taipei_fixed_expense_period",
+                key="finance_taipei_fixed_expense_booking_month",
             )
+            _expense_month = data_month(period)
             st.caption(
-                "格式：YYYYMM；新增 AWS／震旦行／眾點（查信）＋辦公室租金／管理費（固定金額）"
-                "共 5 筆請款記錄到「請款記錄／台北」"
+                "格式：YYYYMM（記帳月份）；辦公室租金／管理費記當月，AWS／震旦行／眾點（查信）是前一個月的費用"
+                + (f"：租金記 {period[:4]}.{period[4:]}，查信項目記 {_expense_month[:4]}.{_expense_month[4:]}"
+                   if _expense_month else "")
             )
         elif selected_function == "【財報】台中固定費用請款":
-            st.markdown('<div class="field-label">📆 期別</div>', unsafe_allow_html=True)
+            st.markdown('<div class="field-label">📆 記帳月份</div>', unsafe_allow_html=True)
             period = st.text_input(
-                "期別",
+                "記帳月份",
                 value=today_date.strftime("%Y%m"),
                 placeholder="例如：202611",
                 label_visibility="collapsed",
@@ -4976,7 +4980,7 @@ with date_col:
                 key="finance_taichung_fixed_expense_electricity",
             )
             st.caption(
-                "格式：YYYYMM，只能選單月；新增當月＋隔月館前路租金管理費（各 18,000）"
+                "格式：YYYYMM（記帳月份），只能選單月；新增當月＋隔月館前路租金管理費（各 18,000）"
                 "＋前 2 個月電費（必填，輸入的金額除以 2 拆成兩筆）到「請款記錄／台中」"
             )
         elif selected_function == "【財報】各區固定費用匯款":
