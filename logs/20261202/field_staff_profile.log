@@ -1,0 +1,24 @@
+📋 log_spreadsheet_id 已從設定檔載入
+📝 外場排程打卡：外場專員個資 / running
+Command: /opt/hostedtoolcache/Python/3.11.18/x64/bin/python -u -m tools.field_management.staff_profile --date 20261202 --system-name 外場排程系統 --run-type 排程
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[2026-12-02 02:13:51] 開始處理專員個資：20261202專員個資-台北
+🔄 Jenny OAuth 已將來源 Excel 轉成暫存 Google Sheet：1tZ_DJfuyjUGXK49o5Fb_fH79TPziyEJxF1dN3-dvcmY
+🗑️ 已刪除來源暫存 Google Sheet：1tZ_DJfuyjUGXK49o5Fb_fH79TPziyEJxF1dN3-dvcmY
+[2026-12-02 02:13:57] 完成專員個資：20261202專員個資-台北.xlsx → 專員個人資料!A4:C / rows=94
+[2026-12-02 02:13:58] 開始處理訂單截取：20261202訂單-台北
+🔄 Jenny OAuth 已將來源 Excel 轉成暫存 Google Sheet：1rFSgz9WJqLe0uB-hWbNaAYYdJUWyM2ZXbMyU9oKVPt4
+🗑️ 已刪除來源暫存 Google Sheet：1rFSgz9WJqLe0uB-hWbNaAYYdJUWyM2ZXbMyU9oKVPt4
+[2026-12-02 02:14:07] 完成訂單截取：20261202訂單-台北.xls → 專員個人資料!G1:N / rows=1057
+[2026-12-02 02:14:09] 開始處理專員個資：20261202專員個資-台中
+🔄 Jenny OAuth 已將來源 Excel 轉成暫存 Google Sheet：1tlP1u_lVJFeoXF3fUoLILP8JNnU0HMSfE6F-RFIEOEA
+🗑️ 已刪除來源暫存 Google Sheet：1tlP1u_lVJFeoXF3fUoLILP8JNnU0HMSfE6F-RFIEOEA
+[2026-12-02 02:14:15] 完成專員個資：20261202專員個資-台中.xlsx → 專員個人資料!A4:C / rows=16
+[2026-12-02 02:14:16] 開始處理訂單截取：20261202訂單-台中
+🔄 Jenny OAuth 已將來源 Excel 轉成暫存 Google Sheet：12O9BFdz1S93gftui6MxBtOboid5kspMQD4OBr8G7zJA
+🗑️ 已刪除來源暫存 Google Sheet：12O9BFdz1S93gftui6MxBtOboid5kspMQD4OBr8G7zJA
+[2026-12-02 02:14:22] 完成訂單截取：20261202訂單-台中.xls → 專員個人資料!G1:N / rows=101
+[2026-12-02 02:14:23] staff_profile.py 全部完成
+
+📝 外場排程打卡：外場專員個資 / success
+field_management scheduler 全部完成
