@@ -260,15 +260,28 @@ def _wire_google(module) -> None:
     """讓移入 Tools App 的流程統一使用本系統 Jenny OAuth。"""
     from tools.common.google_auth import get_drive_service, get_google_credentials
 
-    module.get_drive_service = get_drive_service
-    module.get_credentials = get_google_credentials
-    module.open_spreadsheet = _open_sheet
-    drive_helper = sys.modules.get("modules.drive_helper")
-    sheet_helper = sys.modules.get("modules.sheet_helper")
-    if drive_helper:
-        drive_helper.get_jenny_drive_service = get_drive_service
-    if sheet_helper:
-        sheet_helper.get_gspread_client = lambda: __import__("gspread").authorize(get_google_credentials())
+    def _gspread_client():
+        import gspread
+        return gspread.authorize(get_google_credentials())
+
+    # salary-system 的 modules.auth 會讀它自己的 credentials/jenny_token.json／JENNY_GOOGLE_TOKEN，
+    # Tools App 沒有；所有 salary-system 模組（含 from modules.auth import ... 綁定的名稱）都改用本系統 OAuth。
+    replacements = {
+        "get_credentials": get_google_credentials,
+        "get_jenny_credentials": get_google_credentials,
+        "get_drive_service": get_drive_service,
+        "get_jenny_drive_service": get_drive_service,
+        "get_gspread_client": _gspread_client,
+        "get_jenny_gspread_client": _gspread_client,
+        "open_spreadsheet": _open_sheet,
+        "open_jenny_spreadsheet": _open_sheet,
+    }
+    targets = [module] + [m for name, m in list(sys.modules.items())
+                          if m is not None and (name == "modules" or name.startswith("modules."))]
+    for target in targets:
+        for name, func in replacements.items():
+            if hasattr(target, name):
+                setattr(target, name, func)
 
 
 def _mark_accounts(module, cfg: dict, period: str, area: str, log) -> dict:
