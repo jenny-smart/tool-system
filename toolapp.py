@@ -3479,6 +3479,7 @@ def run_year_root_check(action, year, on_progress=None):
 NEW_YEAR_CONSOLE_FUNCTION = "新年度盤點與切換"
 NEW_YEAR_CONSOLE_ACTIONS = [
     "新年度盤點",
+    "新年度功能盤點表（三系統逐項確認＋該切換就切換，寫入主控表）",
     "一鍵更新年度參數（參數設定改為新年度）",
     "一鍵切換根目錄（新年度檔都找得到的列）",
     "全部改為根目錄（K 欄每一列）",
@@ -3519,6 +3520,13 @@ def run_new_year_console(action, year, on_progress=None):
     if action == "新年度盤點":
         return new_year_console.inventory(sheets, master_id, roots, year,
                                           generate_functions=list(NEW_YEAR_FUNCTION_ROWS))
+
+    if action.startswith("新年度功能盤點表"):
+        from tools.annual_rollover import feature_inventory
+
+        feature_inventory = importlib.reload(feature_inventory)
+        return feature_inventory.run(sheets, master_id, roots, year, list(NEW_YEAR_FUNCTION_ROWS),
+                                     drive=get_drive_service(), log=log)
 
     if action.startswith("一鍵切換根目錄"):
         plan = new_year_console.plan_root_switch(roots, year)
@@ -3587,6 +3595,13 @@ def run_new_year_generate(year, function_name, *, dry_run, fresh=False, tidy=Fal
         rollover.append_run_log(function_name, area or "全區", [], error=str(exc))
         raise
     rollover.append_run_log(function_name, area or "全區", records)
+    if not dry_run:
+        # 生成後順便更新「{新年度}新年度功能盤點」，看三系統哪些功能新年度還不能用
+        try:
+            message, _rows = run_new_year_console("新年度功能盤點表", year_text, on_progress=on_progress)
+            log(f"📋 {message}")
+        except Exception as exc:  # 盤點失敗不影響生成結果
+            log(f"⚠ 新年度功能盤點表更新失敗：{exc}")
     missing = [r["old_name"] for r in records if r["new_name"] == "找不到來源"]
     head = "（預覽，未建立任何檔案）" if dry_run else "完成，已回寫「生成新年度」I欄與「生成新年度Log」"
     lines = [f"{r['kind']} {r['old_name']} → {r['new_name']}：{r['new_id']}" for r in records]
@@ -5572,6 +5587,11 @@ with date_col:
             "建議順序：①「新年度盤點」看生成新年度各功能是否已執行、參數設定、年度根目錄每列新年度檔是否都找得到、"
             "換年檢查清單未完成項目、程式寫死ID需重設項目、四系統新年度執行Log"
             "（找檔結果寫入「年度根目錄設定」M 欄，不改設定）；"
+            "「新年度功能盤點表」逐一檢查 tool-system／salary-system／order-system 每個跟年度有關的功能"
+            "（新年度檔找得到嗎、會不會還用舊年度檔、ID 總表 K1、辦公日曆），寫入主控表「{新年度}新年度功能盤點」"
+            "（需處理／待切換排前面，勾「已確認」與備註重跑會保留；生成新年度「執行」後也會自動更新）。"
+            "該切換就切換：年度根目錄可切的列直接改「根目錄」；1/1 起參數設定年度參數、salary／orders ID 總表 K1 自動改新年度"
+            "（排程 new_year_switch 每年 1/1～1/5 自動跑）；"
             "② 1/1 執行「一鍵更新年度參數」，把參數設定的年度彙總列代號、名冊預設年度改成新年度；"
             "③ 全部確認後執行「一鍵切換根目錄」：K 欄是「比對」、新年度檔都找得到、L 欄沒有不一致的列改為「根目錄」，"
             "其餘列不動並列出原因。要改回可用「年度根目錄檢查與切換」→「全部改回原設定」。"
