@@ -1,0 +1,25 @@
+=== 儲值金系統設定.py 版本：2026-05-03-final-staff-notice-aa ===
+[登入] 已登入
+【台北】檸檬後台已登出
+【台北】未備妥 5 筆
+【台北】未備妥：第389列 LC00221473（待收款）客人尚未付款（M 收款時間空白）
+【台北】未備妥：第392列 LC00221324（待處理發票）K 欄或 C 欄沒有「三聯」，不知道要怎麼處理這張發票
+【台北】未備妥：第393列 LC00221211（待退款）缺退款銀行代碼／帳號（P／Q）
+【台北】未備妥：第394列 LC00221212（待退款）缺退款銀行代碼／帳號（P／Q）
+【台北】未備妥：第395列 LC00221209（待收款）客人尚未付款（M 收款時間空白）
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+【台中】未備妥 0 筆
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+Google API 暫時失敗，準備重試（1/6）：APIError: [429]: Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.
+Google API 暫時失敗，準備重試（2/6）：APIError: [429]: Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.
+⚠️ 【桃園】同步 ATM 工作表失敗：沒有權限開啟試算表（請把 tool-system 服務帳號加為編輯者）
+【桃園】未備妥 0 筆
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+【新竹】未備妥 0 筆
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+【高雄】未備妥 2 筆
+【高雄】未備妥：第57列 LC00220718（待扣儲值金）缺儲值金金額（N）
+【高雄】未備妥：第58列 LC00208332（待返儲值金）缺儲值金金額（S）
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+已建立 11:00 提醒（jenny@hers.com.tw）
+{'todo': [{'region': '台北', 'row': 389, 'status': '待收款', 'detail': '車馬費發票', 'order_no': 'LC00221473', 'customer': '莊博鈞', 'payway': '信用卡', 'amount': '400', 'progress': [], 'actions': ['invoice'], 'missing': ['客人尚未付款（M 收款時間空白）'], 'manual': [], 'note': '2026/11/27 LC00221473 車馬費發票--車馬費 $400'}, {'region': '台北', 'row': 392, 'status': '待處理發票', 'detail': '異動發票', 'order_no': 'LC00221324', 'customer': '柯宗祥', 'payway': '', 'amount': '', 'progress': [], 'actions': [], 'missing': ['K 欄或 C 欄沒有「三聯」，不知道要怎麼處理這張發票'], 'manual': [], 'note': '2026/12/01 LC00221324 異動發票--刪除發票地址'}, {'region': '台北', 'row': 393, 'status': '待退款', 'detail': '異動服務退款', 'order_no': 'LC00221211', 'customer': '黃妙禎', 'payway': 'ATM', 'amount': '5685', 'progress': [], 'actions': ['allowance'], 'missing': ['缺退款銀行代碼／帳號（P／Q）'], 'manual': [], 'note': '2026/12/01 LC00221211 異動服務退款--12/1(二)異動：服務前12個工作天異動取消，收5%取消異動費$300，退款$5700'}, {'region': '台北', 'row': 394, 'status': '待退款', 'detail': '異動服務退款', 'order_no': 'LC00221212', 'customer': '黃妙禎', 'payway': 'ATM', 'amount': '5685', 'progress': [], 'actions': ['allowance'], 'missing': ['缺退款銀行代碼／帳號（P／Q）'], 'manual': [], 'note': '2026/12/01 LC00221212 異動服務退款--12/1(二)異動：服務前12個工作天異動取消，收5%取消異動費$300，退款$5700'}, {'region': '台北', 'row': 395, 'status': '待收款', 'detail': '異動服務收款', 'order_no': 'LC00221209', 'customer': '黃妙禎', 'payway': '', 'amount': '800', 'progress': [], 'actions': ['invoice'], 'missing': ['客人尚未付款（M 收款時間空白）'], 'manual': [], 'note': '2026/12/01 LC00221209 異動服務收款--12/1(二)異動：異動平日轉週末2人4小時，待收服務費$800'}, {'region': '高雄', 'row': 57, 'status': '待扣儲值金', 'detail': '其他', 'order_no': 'LC00220718', 'customer': '官紀暄', 'payway': '', 'amount': '', 'progress': [], 'actions': [], 'missing': ['缺儲值金金額（N）'], 'manual': [], 'note': '2026/11/15 LC00220718 其他--扣除購物金$2500'}, {'region': '高雄', 'row': 58, 'status': '待返儲值金', 'detail': '專員回報減時', 'order_no': 'LC00208332', 'customer': '洪可欣', 'payway': '', 'amount': '', 'progress': [], 'actions': [], 'missing': ['缺儲值金金額（S）'], 'manual': [], 'note': '2026/11/25 LC00208332 專員回報減時--11/25 13:40-16:40 專員蕭亦圻回報16:00結束，客戶確認無其他施作區域，減時40分鐘（2人），等比例返儲值金$667'}], 'failed': []}
