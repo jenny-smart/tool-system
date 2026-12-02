@@ -431,7 +431,10 @@ def save(month: str, items: list[dict], log: Callable[[str], None] = print) -> N
         service.spreadsheets().values().append(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A:I",
                                                valueInputOption="RAW", insertDataOption="INSERT_ROWS",
                                                body={"values": appends}).execute()
-    log(f"「{SHEET_NAME}」資料月份 {data_month(month)}：更新 {len(updates)} 列、新增 {len(appends)} 列")
+    # 2026-12-03 Jenny：這是主控表「月度盤點」分頁的盤點項目列數，不是請款記錄新增的筆數，寫清楚免得誤會
+    names = "、".join(row[2] for row in appends[:3]) + ("…" if len(appends) > 3 else "")
+    log(f"盤點結果已寫入主控表「{SHEET_NAME}」分頁（資料月份 {data_month(month)}）：{len(updates)} 個項目更新狀態"
+        + (f"，新的盤點項目 {len(appends)} 個（{names}）" if appends else ""))
 
 
 def manual_rows(month: str) -> list[dict]:
