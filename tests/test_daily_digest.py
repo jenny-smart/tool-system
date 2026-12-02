@@ -120,12 +120,11 @@ def test_lemon_grouped_by_slot_and_changes():
     prev = {"lemon": {("11/29", "全天"): 1, ("12/12", "下午"): 2}}
     d = dd.build(records(), DAY, prev)
     text = "\n".join(d.numbers)
-    lines = d.numbers[d.numbers.index("【檸檬人待換】台北 4 天 6 人次"):]
-    assert lines[1:9] == ["  變動：＋8 人次｜－1：11 月 29 全天",
-                          "  12 月", "    下午｜12×2", "    全天｜6",
-                          "  2 月", "    上午｜11×4", "    下午｜16×2", "    全天｜16"]
-    first = dd.build(records(), DAY, {})   # 沒有前一天基準：不標＋、不列變動
-    assert "    上午｜11×4" in first.numbers and not any("變動" in x for x in first.numbers)
+    lines = d.numbers[d.numbers.index("【檸檬人待換】台北 4 天 6 人次（＋8／－1）"):]
+    assert lines[1:6] == ["  12/6（日）全天", "  12/12（六）下午×2", "  2/11（四）上午×4",
+                          "  2/16（二）下午×2、全天", "  已排掉：11/29（日）全天"]
+    first = dd.build(records(), DAY, {})   # 沒有前一天基準：標題不寫增減
+    assert "【檸檬人待換】台北 4 天 6 人次" in first.numbers and "  2/11（四）上午×4" in first.numbers
 
 
 def test_unassigned_fubon_clear():
