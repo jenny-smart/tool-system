@@ -794,7 +794,14 @@ def run(day: Optional[dt.date] = None, dry_run: bool = False, service=None, sour
     log(f"✅ 刪除排程記錄 {deleted} 筆" + (f"，⚠️ 仍有 {len(left)} 筆未刪除" if left else ""))
     for err in errors[:5]:
         log(f"⚠️ 刪除失敗：{err[:150]}")
-    return {"records": len(records), "deleted": deleted, "left": len(left), "title": title}
+    purged = 0
+    if flush:  # 前一天已統整、事後又被補記回來的殘留紀錄一併清掉（前一天沒統整就不刪）
+        try:
+            purged = purge(day - dt.timedelta(days=1), service=service, source_id=source_id,
+                           target_id=target_id, log=log)["deleted"]
+        except Exception as exc:
+            log(f"⚠️ 清除前一天殘留紀錄失敗：{exc}")
+    return {"records": len(records), "deleted": deleted, "left": len(left), "title": title, "purged": purged}
 
 
 def purge(day: dt.date, dry_run: bool = False, service=None, source_id: str = "", target_id: str = "",
