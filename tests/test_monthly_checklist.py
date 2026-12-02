@@ -69,12 +69,12 @@ def test_overdue_only_past_due_unfinished():
 
 
 def test_tradevan_item_due_first_day(monkeypatch):
-    """2026-12-02 Jenny：台灣連線（原 1 日 06:00 排程查信）放進月度盤點，記期別月份。"""
+    """2026-12-02 Jenny：台灣連線（原 1 日 06:00 排程查信）放進月度盤點，記執行月份。"""
     from tools.finance_management import monthly_checklist as mc
     from tools.finance_management import taipei_fixed_expense as tfe
 
     monkeypatch.setattr(tfe, "mail_status", lambda period, labels: {label: False for label in labels})
     item = mc.tradevan_item("202612")
-    assert item["key"] == "tradevan" and item["due"].day == 1 and "2026.11-台灣連線" in item["detail"]
+    assert item["key"] == "tradevan" and item["due"].day == 1 and "2026.12-台灣連線" in item["detail"]
     mail = mc.fixed_expense_mail_item("202612")
     assert "台灣連線" not in mail["detail"] and "2026.11-眾點" in mail["detail"]

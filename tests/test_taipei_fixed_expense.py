@@ -71,24 +71,16 @@ def test_office_rent_is_labelled_current_month(monkeypatch):
     assert [r[4] for r in appended] == ["2026.11-辦公室租金"]
 
 
-def test_tradevan_switches_to_period_month_without_losing_december():
-    """2026-12-02 Jenny：台灣連線記期別月份。202611 是第一期：11/1 舊規則寫過的「2026.11-台灣連線」是 10 月期別的，
-    不能算這期已新增；12 月以後新增的、或 12/1 舊規則寫的「2026.12-台灣連線」才算。"""
+def test_tradevan_uses_execution_month():
+    """2026-12-02 Jenny：台灣連線跟辦公室租金一樣記執行月份（12/1 期別 202611 → 2026.12-台灣連線）。"""
     from unittest.mock import MagicMock
     from tools.finance_management import taipei_fixed_expense as tfe
 
-    def service(rows):
-        svc = MagicMock()
-        svc.spreadsheets().values().get().execute.return_value = {"values": rows}
-        return svc
-
-    old_nov = ["2026/11/01 00:31:00", "行銷費用", "2026.11-台灣連線，發票 2 張"]
-    check = lambda rows, existing, period="202611": tfe._tradevan_submitted(
-        service(rows), "id", "台北", existing, period, f"{period[:4]}.{period[4:]}",
+    check = lambda existing, period: tfe._tradevan_submitted(
+        MagicMock(), "id", "台北", existing, period, f"{period[:4]}.{period[4:]}",
         f"{tfe._next_period(period)[:4]}.{tfe._next_period(period)[4:]}")
-    assert not check([old_nov], {old_nov[2]})
-    new_dec = ["2026/12/05 09:00:00", "行銷費用", "2026.11-台灣連線"]
-    assert check([old_nov, new_dec], {old_nov[2], new_dec[2]})
-    assert check([old_nov], {old_nov[2], "2026.12-台灣連線"})
-    assert check([], {"2026.12-台灣連線"}, period="202612")  # 之後一律看期別月份
-    assert not check([], {"2027.01-台灣連線"}, period="202612")
+    assert check({"2026.12-台灣連線，3張發票加總"}, "202611")
+    assert not check({"2026.11-台灣連線，4張發票加總"}, "202611")  # 那是 11 月執行的
+    assert check({"2026.11-台灣連線"}, "202610")
+    assert check({"2026.10-台灣連線"}, "202610")  # 202610 以前的舊寫法
+    assert not check({"2026.12-台灣連線"}, "202612")

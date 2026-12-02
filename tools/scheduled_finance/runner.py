@@ -152,7 +152,7 @@ def remind(title: str, body: str, prefix: str) -> None:
 
 def run_fixed_expense(today: date) -> int:
     """每月 1 日：台北當月租金／管理費、台中單月租金（當月＋下月）。
-    台灣連線（2026-12-02 Jenny：記期別月份）改由 5／8／10 日查信及「每月5日／10日」處理。"""
+    台灣連線（2026-12-02 Jenny：跟辦公室租金一樣記執行月份）改由 5／8／10 日查信及「每月5日／10日」處理。"""
     from tools.finance_management.fixed_expense_batch import auto_submit
 
     auto_submit(today, log=log)
