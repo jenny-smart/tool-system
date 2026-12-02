@@ -229,7 +229,7 @@ def _lemon_months(keys: Iterable[tuple[str, str]], today: dt.date) -> list[tuple
 
 def lemon_lines(counts: dict, today: dt.date, old: Optional[dict] = None) -> list[str]:
     """2026-12-02 Jenny 嫌亂：依月份分組、月份下依時段一行，日期只寫幾號（2 人以上「日×人數」）；
-    比前一天多的日期前面標「＋」，不再另列一長串變動。"""
+    不標新增（Jenny：＋沒什麼意義），變動只在上面一行寫人次。"""
     lines = []
     for month, keys in _lemon_months(counts, today):
         lines.append(f"  {month}")
@@ -240,19 +240,18 @@ def lemon_lines(counts: dict, today: dt.date, old: Optional[dict] = None) -> lis
             parts = []
             for d in days:
                 n = counts[(d, slot)]
-                mark = "＋" if old is not None and n > old.get((d, slot), 0) else ""
-                parts.append(f"{mark}{int(d[3:])}" + (f"×{n}" if n > 1 else ""))
+                parts.append(f"{int(d[3:])}" + (f"×{n}" if n > 1 else ""))
             lines.append(f"    {slot}｜{'、'.join(parts)}")
     return lines
 
 
 def lemon_change(counts: dict, old: dict, today: dt.date) -> str:
-    """一行摘要：「＋25 人次（日期前標＋）｜－3：1 月 5 上午、12 下午」；減少的已不在清單上，才列出日期。"""
+    """一行摘要：「＋25 人次｜－3：1 月 5 上午、12 下午」；減少的已不在清單上，才列出日期。"""
     plus = sum(max(0, v - old.get(k, 0)) for k, v in counts.items())
     gone = {k: v - counts.get(k, 0) for k, v in old.items() if v > counts.get(k, 0)}
     parts = []
     if plus:
-        parts.append(f"＋{plus} 人次（日期前標＋）")
+        parts.append(f"＋{plus} 人次")
     if gone:
         items = []
         for month, keys in _lemon_months(gone, today):
@@ -683,7 +682,7 @@ def build(records: list[Record], day: dt.date, prev: Optional[dict] = None,
         if old is not None:
             change = lemon_change(lemon, old, day)
             n.append(f"  變動：{change}" if change else "  變動：無")
-        n += lemon_lines(lemon, day, old)
+        n += lemon_lines(lemon, day)
     clear = parse_clear(business)
     if clear:
         n.append("【清空檸檬人】" + "，".join(f"{r} {'／'.join(v)} 人" for r, v in clear.items()))

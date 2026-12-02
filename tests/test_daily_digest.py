@@ -121,9 +121,9 @@ def test_lemon_grouped_by_slot_and_changes():
     d = dd.build(records(), DAY, prev)
     text = "\n".join(d.numbers)
     lines = d.numbers[d.numbers.index("【檸檬人待換】台北 4 天 6 人次"):]
-    assert lines[1:9] == ["  變動：＋8 人次（日期前標＋）｜－1：11 月 29 全天",
-                          "  12 月", "    下午｜12×2", "    全天｜＋6",
-                          "  2 月", "    上午｜＋11×4", "    下午｜＋16×2", "    全天｜＋16"]
+    assert lines[1:9] == ["  變動：＋8 人次｜－1：11 月 29 全天",
+                          "  12 月", "    下午｜12×2", "    全天｜6",
+                          "  2 月", "    上午｜11×4", "    下午｜16×2", "    全天｜16"]
     first = dd.build(records(), DAY, {})   # 沒有前一天基準：不標＋、不列變動
     assert "    上午｜11×4" in first.numbers and not any("變動" in x for x in first.numbers)
 
