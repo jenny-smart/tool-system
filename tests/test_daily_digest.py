@@ -252,3 +252,14 @@ def test_failure_text_uses_result_summary_lines():
                           "❌ 失敗　vip_full_pipeline（tool-system）\n排程時段：2026-12-01 00:40"))
     text = dd.failure_text(rec)
     assert "原因：Google 每分鐘讀寫上限（429）；失敗：公式套用失敗" in text
+
+
+def test_purge_only_when_day_already_digested():
+    svc = FakeService(EVENTS)
+    out = dd.purge(DAY, service=svc, source_id="S", target_id="T", log=lambda _t: None)
+    assert out == {"found": 0, "deleted": 0} and len(svc.store["S"]) == 16   # 沒統整過不刪
+    dd.run(DAY, service=svc, source_id="S", target_id="T", rules=[], is_workday=lambda d: True, log=lambda _t: None)
+    svc.store["S"] = {e["id"]: e for e in EVENTS}   # 模擬統整後又被補記回來
+    assert dd.purge(DAY, dry_run=True, service=svc, source_id="S", target_id="T", log=lambda _t: None)["deleted"] == 0
+    out = dd.purge(DAY, service=svc, source_id="S", target_id="T", log=lambda _t: None)
+    assert out["found"] == 16 and out["deleted"] == 16

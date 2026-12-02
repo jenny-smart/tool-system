@@ -797,12 +797,51 @@ def run(day: Optional[dt.date] = None, dry_run: bool = False, service=None, sour
     return {"records": len(records), "deleted": deleted, "left": len(left), "title": title}
 
 
+def purge(day: dt.date, dry_run: bool = False, service=None, source_id: str = "", target_id: str = "",
+          log: Callable[[str], None] = print) -> dict:
+    """刪掉「已統整過的那天」範圍內殘留的排程紀錄（統整後才補記回來的重複紀錄）。
+    該天的【每日統整】不存在就不刪。（2026-12-02 Jenny：清 12/1 被重記的紀錄）"""
+    start, end = window(day)
+    if service is None:
+        from tools.orders_system import calendar_notify
+
+        source_id = source_id or calendar_notify.notice_calendar_id()
+        service = calendar_notify._calendar_service(source_id)
+    target_id = target_id or digest_calendar_id()
+    done = [e for e in list_events(service, target_id, end, end + dt.timedelta(minutes=1), q=TITLE)
+            if ((e.get("extendedProperties") or {}).get("private") or {}).get(PROP_DAY) == day.isoformat()]
+    if not done:
+        log(f"⚠️ {day} 沒有【每日統整】，不刪除（請先統整這天）")
+        return {"found": 0, "deleted": 0}
+    events = list_events(service, source_id, start, end)
+    log(f"{start:%m/%d %H:%M}～{end:%m/%d %H:%M} 殘留 {len(events)} 筆（已統整：{done[0].get('summary', '')}）")
+    for e in events:
+        log(f"  {_start(e):%m/%d %H:%M} {e.get('summary', '')}")
+    deleted = 0
+    if not dry_run:
+        for e in events:
+            try:
+                service.events().delete(calendarId=source_id, eventId=e["id"], sendUpdates="none").execute()
+                deleted += 1
+            except Exception as exc:
+                log(f"⚠️ 刪除失敗：{e.get('summary', '')}：{exc}")
+        log(f"✅ 已刪除 {deleted} 筆")
+    return {"found": len(events), "deleted": deleted}
+
+
 def main(argv: Optional[list[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="每日統整排程記錄 → 檸檬工作排程")
     parser.add_argument("--date", help="統整日 YYYY-MM-DD（預設今天）")
     parser.add_argument("--dry-run", action="store_true", help="只印出統整，不寫入、不刪除")
+    parser.add_argument("--purge", action="store_true",
+                        help="只刪 --date 那天（已統整過）範圍內殘留的排程紀錄，不重新統整")
     args = parser.parse_args(argv)
     day = dt.date.fromisoformat(args.date) if args.date else None
+    if args.purge:
+        if not day:
+            parser.error("--purge 需要 --date")
+        purge(day, dry_run=args.dry_run)
+        return
     run(day=day, dry_run=args.dry_run)
 
 

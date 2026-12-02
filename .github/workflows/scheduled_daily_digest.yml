@@ -23,6 +23,11 @@ on:
         required: false
         type: boolean
         default: false
+      purge:
+        description: 只刪「日期」那天已統整過、殘留的排程紀錄（搭配 date；勾 dry_run 只列清單）
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -77,8 +82,10 @@ jobs:
         env:
           DIGEST_DATE: ${{ inputs.date }}
           DIGEST_DRY_RUN: ${{ inputs.dry_run }}
+          DIGEST_PURGE: ${{ inputs.purge }}
         run: |
           ARGS=()
           if [ -n "$DIGEST_DATE" ]; then ARGS+=(--date "$DIGEST_DATE"); fi
           if [ "$DIGEST_DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
+          if [ "$DIGEST_PURGE" = "true" ]; then ARGS+=(--purge); fi
           python -u -m tools.scheduling.daily_digest "${ARGS[@]}"
