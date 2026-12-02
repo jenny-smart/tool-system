@@ -126,6 +126,8 @@ FUNCTIONS: dict[str, tuple[str, object]] = {
     "unassigned_reserve_create": ("jenny-smart/order-system:unassigned-reserve-schedule.yml", {}),
     # 2026-11-26 Jenny：每年 12/25 起把隔年政府辦公日曆補進 order-system config/taiwan_work_calendar.json
     "work_calendar_yearly": ("jenny-smart/order-system:work-calendar-yearly.yml", {}),
+    # 2026-12-02 Jenny：新年度功能盤點表，該切換就切換（年度根目錄、參數設定、ID 總表 K1）
+    "new_year_switch": ("new_year_switch.yml", {}),
     # 2026-11-11 Jenny：官網評價不滿意→清潔客訴（07:00）、預約下次服務→評價預約（07:20）
     "rating_complaint_daily": ("jenny-smart/order-system:rating-schedule.yml", {"job": "complaint"}),
     "rating_booking_daily": ("jenny-smart/order-system:rating-schedule.yml", {"job": "booking"}),
@@ -263,6 +265,10 @@ DEFAULT_ROWS: list[list] = [
     [True, "work_calendar_yearly", "辦公日曆：補上隔年（政府行政機關辦公日曆表）", "09:00", "每年", "12/25-12/31", "照跑",
      MODE_DIRECT, "程式在 order-system（work-calendar-yearly.yml）；補進 config/taiwan_work_calendar.json 並同步 tool-system；"
      "已有隔年就不動，所以 12/26 以後只是確認"],
+    # 2026-12-02 Jenny：每年 1/1～1/5 新年度功能盤點＋自動切換（已切換的不會重複動）
+    [True, "new_year_switch", "新年度功能盤點＋自動切換（根目錄／年度參數／ID 總表 K1）", "05:00", "每年", "1/1-1/5", "照跑",
+     MODE_DIRECT, "tool-system new_year_switch.yml；三系統功能逐項檢查寫入主控表「{年度}新年度功能盤點」，"
+     "年度根目錄可切的列改根目錄、參數設定年度參數改新年度、salary／orders ID 總表新年度 ID 齊全就把 K1 改新年度"],
     # 2026-11-29 Jenny：每日 19:00 每日統整（前一天 19:00～今天 19:00），寫入檸檬工作排程後刪除排程記錄原始紀錄
     [True, "daily_digest", "每日統整（排程記錄 → 檸檬工作排程，寫入後刪除原始紀錄）", "19:00", "每日", "", "照跑", MODE_DIRECT,
      "範圍＝前一天 19:00～今天 19:00；統整寫入成功才刪；行事曆 ID 可用 DAILY_DIGEST_CALENDAR_ID 覆蓋"],

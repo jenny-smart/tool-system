@@ -2,7 +2,15 @@
 每個跟年度有關的功能，在新年度找得到該用的年度檔、會用到新年度檔。
 
 結果寫到主控表「{年度}新年度功能盤點」分頁（每次覆蓋結果，但保留使用者勾的「已確認」與「備註」）。
-由 toolapp「新年度盤點與切換」→「新年度功能盤點表」執行；「生成新年度」執行（非預覽）後也會自動更新。
+由 toolapp「新年度盤點與切換」→「新年度功能盤點表」執行；「生成新年度」執行（非預覽）後也會自動更新；
+排程設定「new_year_switch」每年 1/1～1/5 自動執行。
+
+該切換就切換（2026-12-02 Jenny）：盤點時一併切換，不只標「待切換」——
+  · 年度根目錄 K 欄「比對」、新年度檔都找得到、L 欄一致的列 → 隨時改成「根目錄」
+    （各功能依執行年度找檔，提早切換不影響當年度）
+  · 參數設定年度參數、各系統 ID 總表 K1 參照年度 → 會改變當年度用哪個檔，台北日期到新年度（1/1 起）才切；
+    K1 另需新年度 ID 齊全
+切不了的列在盤點表寫明原因。
 
 每個功能列出它依賴的年度檔／設定（Dep），依找法判斷：
   root     ：程式一律依「年度根目錄設定」找當年度檔（root_file_id／locate）→ 找得到就 OK
@@ -197,6 +205,8 @@ class Checker:
         self.calendar_days = calendar_days
         self.config_lookup = config_lookup
         self.id_table_lookup = id_table_lookup
+        self.switch_notes: Dict[str, str] = {}   # 「年度根目錄設定」列號 → 沒切換的原因
+        self.before_new_year = False             # 台北日期還沒到新年度：參數／K1 先不切
         self._cache: Dict[tuple, Tuple[str, str, str]] = {}
 
     def fmt(self, text: str) -> str:
@@ -259,9 +269,11 @@ class Checker:
             if p is None:
                 return [_row(feature, "", dep.target, how, TODO, "參數設定找不到這一列", "在「參數設定」補這一列")]
             ok = p["目前值"] == str(self.year)
-            return [_row(feature, "", dep.target.split("｜")[-1], how, OK if ok else PENDING,
-                         f"目前 {p['目前值'] or '（空白）'}",
-                         "" if ok else "1/1 執行「一鍵更新年度參數」")]
+            status = OK if ok else (PENDING if self.before_new_year else TODO)
+            return [_row(feature, "", dep.target.split("｜")[-1], how, status,
+                         f"目前 {p['目前值'] or '（空白）'}" + (f"；{p['自動切換']}" if p.get("自動切換") else ""),
+                         "" if ok else (f"{self.year}/1/1 起自動改成 {self.year}（排程 new_year_switch）"
+                                        if self.before_new_year else "參數設定寫入失敗，請手動改"))]
         if dep.kind == "calendar":
             days = self.calendar_days
             ok = days is not None and days >= 365
@@ -291,9 +303,12 @@ class Checker:
                 continue
             detail = f"{text}（{found}）" if found else text
             if dep.kind == "choose" and rule.mode != year_roots.MODE_ROOT:
-                rows.append(_row(feature, area, item, how, PENDING,
-                                 f"{detail}；K 欄目前「{rule.mode}」，仍會用原設定 ID",
-                                 f"1/1 後「一鍵切換根目錄」（第 {rule.row} 列），或把原設定 ID 改成新年度檔"))
+                reason = self.switch_notes.get(str(rule.row), "")
+                rows.append(_row(feature, area, item, how, TODO,
+                                 f"{detail}；K 欄仍是「{rule.mode}」，新年度會用原設定 ID"
+                                 + (f"（未自動切換：{reason}）" if reason else ""),
+                                 f"確認「年度根目錄設定」第 {rule.row} 列後把 K 欄改成「根目錄」，"
+                                 "或把原設定 ID 改成新年度檔"))
                 continue
             rows.append(_row(feature, area, item, how, OK, detail, ""))
         return rows
@@ -334,8 +349,16 @@ class Checker:
                              "" if not missing else "對應的生成新年度功能還沒執行，或檔名對不到 Log"))
         k1 = info.get("k1", "")
         ok = k1 == str(self.year)
-        rows.append(_row(feature, "", "K1 參照年度", how, OK if ok else PENDING, f"目前 {k1 or '（空白）'}",
-                         "" if ok else f"新年度檔都確認後，手動把 K1 改成 {self.year}"))
+        detail = f"目前 {k1 or '（空白）'}" + (f"；{info['自動切換']}" if info.get("自動切換") else "")
+        if ok:
+            todo, status = "", OK
+        elif missing or not has_cols:
+            todo, status = f"新年度 ID 補齊後自動把 K1 改成 {self.year}", TODO
+        elif self.before_new_year:
+            todo, status = f"{self.year}/1/1 起自動把 K1 改成 {self.year}（排程 new_year_switch）", PENDING
+        else:
+            todo, status = f"K1 寫入失敗，請手動改成 {self.year}", TODO
+        rows.append(_row(feature, "", "K1 參照年度", how, status, detail, todo))
         return rows
 
     def run(self, features: Sequence[Feature] = FEATURES) -> List[Dict[str, str]]:
@@ -510,15 +533,89 @@ def summary(rows: List[Dict[str, str]], year: int, title: str = "") -> str:
             + (f"；明細寫入主控表「{title}」" if title else ""))
 
 
-def run(sheets, spreadsheet_id: str, roots: Optional[year_roots.YearRoots], year: int,
-        generate_functions: Sequence[str], drive=None, log=print, write: bool = True
-        ) -> Tuple[str, List[Dict[str, str]]]:
-    """整合：讀生成新年度Log、參數設定、辦公日曆、ID 總表，逐一檢查並寫入盤點分頁。"""
+def switch_roots(sheets, spreadsheet_id: str, roots: Optional[year_roots.YearRoots], year: int,
+                 log=print) -> Tuple[List[int], Dict[str, str]]:
+    """年度根目錄：可切換的列改成「根目錄」（同步更新 roots.rules），回傳 (已切換列, {列: 不切換原因})。"""
     from tools.annual_rollover import new_year_console as nyc
 
+    if roots is None:
+        return [], {}
+    plan = nyc.plan_root_switch(roots, year)
+    switched = nyc.switch_ready_rows(sheets, spreadsheet_id, plan)
+    for rule in roots.rules:
+        if rule.row in switched:
+            rule.mode = year_roots.MODE_ROOT
+    if switched:
+        log(f"🔁 年度根目錄已切換為根目錄：第 {'、'.join(map(str, switched))} 列")
+    notes = {p["列"]: p["原因"] for p in plan if p["判斷"] == "不切換"}
+    return switched, notes
+
+
+def switch_k1(sheets, system: str, year: int, info: Dict[str, str]) -> str:
+    """ID 總表新年度欄位齊全、ID 齊全時，K1 參照年度改成 year。回傳說明（沒動作回空字串）。"""
+    if info.get("k1") == str(year) or info.get("has_year_columns") != "TRUE" or info.get("missing_ids"):
+        return ""
+    sheets.spreadsheets().values().update(
+        spreadsheetId=ID_TABLES[system], range=f"'{ID_TABLE_SHEET}'!K1", valueInputOption="RAW",
+        body={"values": [[str(year)]]}).execute()
+    old = info.get("k1") or "（空白）"
+    info["k1"] = str(year)
+    return f"已自動切換 {old} → {year}"
+
+
+def run(sheets, spreadsheet_id: str, roots: Optional[year_roots.YearRoots], year: int,
+        generate_functions: Sequence[str], drive=None, log=print, write: bool = True,
+        switch: bool = True, today_year: Optional[int] = None) -> Tuple[str, List[Dict[str, str]]]:
+    """整合：該切換的先切換，再讀生成新年度Log、參數設定、辦公日曆、ID 總表，逐一檢查並寫入盤點分頁。"""
+    from tools.annual_rollover import new_year_console as nyc
+
+    today_year = datetime.now(TZ).year if today_year is None else today_year
+    before_new_year = today_year < year
     generate_rows = nyc.generate_status(
         nyc._read(sheets, spreadsheet_id, f"'{nyc.GENERATE_LOG_SHEET}'!A1:H"), year, list(generate_functions))
+
+    # 該切換就切換：年度根目錄隨時切；參數設定、K1 到新年度才切
+    switched: List[int] = []
+    notes: Dict[str, str] = {}
+    if switch:
+        try:
+            switched, notes = switch_roots(sheets, spreadsheet_id, roots, year, log)
+        except Exception as exc:
+            log(f"⚠ 年度根目錄自動切換失敗：{exc}")
     param_rows = nyc.year_param_rows(nyc._read(sheets, spreadsheet_id, f"'{nyc.PARAM_SHEET}'!A1:E"))
+    params_changed = 0
+    if switch and not before_new_year and any(p["目前值"] != str(year) for p in param_rows):
+        try:
+            for r in nyc.update_year_params(sheets, spreadsheet_id, year):
+                if "→" in r.get("結果", ""):
+                    params_changed += 1
+                    log(f"🔁 參數設定 {r['項目']}：{r['結果']}")
+            for p in param_rows:
+                if p["目前值"] != str(year):
+                    p["自動切換"] = f"已自動切換 {p['目前值'] or '（空白）'} → {year}"
+                    p["目前值"] = str(year)
+        except Exception as exc:
+            log(f"⚠ 參數設定自動更新失敗：{exc}")
+
+    id_lookup = make_id_table_lookup(sheets, year)
+    k1_changed = 0
+
+    def id_table_lookup(system: str) -> Dict[str, str]:
+        nonlocal k1_changed
+        info = id_lookup(system)
+        if switch and not before_new_year:
+            try:
+                text = switch_k1(sheets, system, year, info)
+            except Exception as exc:
+                text = f"K1 自動切換失敗：{exc}"
+                log(f"⚠ {system} {text}")
+            if text.startswith("已自動切換"):
+                k1_changed += 1
+                log(f"🔁 {system} 年度工作檔ID_GID總表 K1：{text}")
+            if text:
+                info["自動切換"] = text
+        return info
+
     config_lookup = None
     if drive is not None:
         try:
@@ -527,8 +624,15 @@ def run(sheets, spreadsheet_id: str, roots: Optional[year_roots.YearRoots], year
             log(f"⚠ 讀取 systems.yaml 失敗，外場設定檔改列人工確認：{exc}")
     checker = Checker(roots, year, generate_rows=generate_rows, param_rows=param_rows,
                       calendar_days=calendar_days(year), config_lookup=config_lookup,
-                      id_table_lookup=make_id_table_lookup(sheets, year))
+                      id_table_lookup=id_table_lookup)
+    checker.switch_notes = notes
+    checker.before_new_year = before_new_year
     rows = checker.run()
+    if switched or params_changed or k1_changed:
+        rows.insert(0, _row(Feature("tool-system", "自動切換紀錄"), "", "本次自動切換", "盤點時自動執行", OK,
+                            f"年度根目錄 {len(switched)} 列"
+                            + (f"（第 {'、'.join(map(str, switched))} 列）" if switched else "")
+                            + f"、參數設定 {params_changed} 項、ID 總表 K1 {k1_changed} 個", ""))
     title = ""
     if write:
         try:
@@ -536,3 +640,43 @@ def run(sheets, spreadsheet_id: str, roots: Optional[year_roots.YearRoots], year
         except Exception as exc:  # 寫不進去仍回傳結果
             log(f"⚠ 寫入「{SHEET_TITLE.format(year=year)}」失敗：{exc}")
     return summary(rows, year, title), rows
+
+
+# 「生成新年度」各功能（與 toolapp NEW_YEAR_FUNCTION_ROWS 的鍵相同；CLI 不載入 toolapp）
+GENERATE_FUNCTIONS = ["財務報表", "內勤表單", "專員表單", "服務分潤表", "內勤薪資", "行銷費用總管理", "清潔用品"]
+
+
+def default_year(now: Optional[datetime] = None) -> int:
+    """1 月跑：當年；其他月份：隔年（換年前預先盤點）。"""
+    now = now or datetime.now(TZ)
+    return now.year if now.month == 1 else now.year + 1
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="新年度功能盤點表（該切換就切換）")
+    parser.add_argument("--year", default="", help="新年度；空白＝1 月用當年、其他月份用隔年")
+    parser.add_argument("--no-switch", action="store_true", help="只盤點，不切換")
+    args = parser.parse_args(argv)
+
+    from tools.common.config_loader import get_master_spreadsheet_id, get_sheets_service
+    from tools.common.google_auth import get_drive_service
+
+    year = int(args.year) if str(args.year).strip() else default_year()
+    sheets = get_sheets_service()
+    master_id = get_master_spreadsheet_id()
+    values = sheets.spreadsheets().values().get(
+        spreadsheetId=master_id, range=f"'{year_roots.ROOT_SHEET}'!A1:L").execute().get("values", [])
+    roots = year_roots.YearRoots(values, get_drive_service, writer=None)
+    message, rows = run(sheets, master_id, roots, year, GENERATE_FUNCTIONS, drive=get_drive_service(),
+                        switch=not args.no_switch)
+    print(message, flush=True)
+    for r in rows:
+        if r["結果"] in (TODO, PENDING):
+            print(f"  [{r['結果']}] {r['系統']}｜{r['功能']}｜{r['地區']}｜{r['檢查項目']}：{r['處理方式']}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

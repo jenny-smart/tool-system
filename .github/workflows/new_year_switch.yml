@@ -1,0 +1,58 @@
+# 新年度功能盤點表＋自動切換（該切換就切換）
+# 排程由主控表「排程設定」（功能代號 new_year_switch，每年 1/1～1/5）派送，這裡不設 cron。
+# 年度根目錄可切的列改「根目錄」；1/1 起參數設定年度參數、salary／orders ID 總表 K1 參照年度改成新年度；
+# 結果寫入主控表「{年度}新年度功能盤點」。
+name: New Year Switch
+run-name: ${{ inputs.scheduled_slot && format('cloud-{0}', inputs.scheduled_slot) || 'New Year Switch' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      year:
+        description: "新年度（空白＝1 月用當年、其他月份用隔年）"
+        required: false
+        default: ""
+        type: string
+      no_switch:
+        description: "只盤點，不切換"
+        required: false
+        default: false
+        type: boolean
+      scheduled_slot:
+        description: 排程設定派送時段（手動執行請留空）
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: new-year-switch
+  cancel-in-progress: false
+
+jobs:
+  switch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+      GOOGLE_OAUTH_REFRESH_TOKEN: ${{ secrets.GOOGLE_OAUTH_REFRESH_TOKEN }}
+      GOOGLE_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT }}
+      TOOLS_APP_LOG_SPREADSHEET_ID: ${{ secrets.TOOLS_APP_LOG_SPREADSHEET_ID || secrets.MASTER_SPREADSHEET_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: 新年度功能盤點＋自動切換
+        run: |
+          args=""
+          if [ -n "${{ inputs.year }}" ]; then args="$args --year ${{ inputs.year }}"; fi
+          if [ "${{ inputs.no_switch }}" = "true" ]; then args="$args --no-switch"; fi
+          python -u -m tools.annual_rollover.feature_inventory $args

@@ -32,12 +32,14 @@ def test_root_dep_ok_and_missing(monkeypatch):
     assert status[("新竹", "服務異動")] == fi.TODO
 
 
-def test_choose_dep_pending_until_root_mode(monkeypatch):
+def test_choose_dep_not_switched_is_todo_with_reason(monkeypatch):
     monkeypatch.setattr(year_roots, "resolve", _fake_resolve())
     roots = _roots([["財報", "台北", "R", "", "{YYYY}年", "", "台北{YYYY}財報", "", "", "", "比對"]])
-    rows = fi.Checker(roots, 2027).run([fi.Feature("tool-system", "財報設定", [fi.Dep("choose", "財報")])])
-    assert [r["結果"] for r in rows] == [fi.PENDING]
-    assert "一鍵切換根目錄" in rows[0]["處理方式"]
+    checker = fi.Checker(roots, 2027)
+    checker.switch_notes = {"4": "L 欄比對有不一致"}
+    rows = checker.run([fi.Feature("tool-system", "財報設定", [fi.Dep("choose", "財報")])])
+    assert [r["結果"] for r in rows] == [fi.TODO]
+    assert "未自動切換：L 欄比對有不一致" in rows[0]["新年度檔／說明"]
 
 
 def test_missing_category_row_is_todo():
@@ -54,6 +56,7 @@ def test_generate_param_calendar_and_manual():
         param_rows=[{"項目": "財務管理｜年度review｜年度彙總列代號", "目前值": "2026"}],
         calendar_days=365,
     )
+    checker.before_new_year = True
     rows = checker.run([
         fi.Feature("t", "a", [fi.Dep("generate", "財務報表"), fi.Dep("generate", "內勤表單")]),
         fi.Feature("t", "b", [fi.Dep("param", "財務管理｜年度review｜年度彙總列代號")]),
@@ -85,9 +88,10 @@ def test_summarize_id_table():
     info = fi.summarize_id_table(values, "2026", 2027)
     assert info["has_year_columns"] == "TRUE"
     assert info["missing_ids"] == "2026名冊"
-    rows = fi.Checker(None, 2027, id_table_lookup=lambda s: info).run(
-        [fi.Feature("salary-system", "ID總表", [fi.Dep("id_table", "salary-system")])])
-    assert [r["結果"] for r in rows] == [fi.OK, fi.TODO, fi.PENDING]
+    checker = fi.Checker(None, 2027, id_table_lookup=lambda s: info)
+    checker.before_new_year = True
+    rows = checker.run([fi.Feature("salary-system", "ID總表", [fi.Dep("id_table", "salary-system")])])
+    assert [r["結果"] for r in rows] == [fi.OK, fi.TODO, fi.TODO]   # 缺 ID：K1 不能切
 
 
 def test_merge_existing_keeps_confirm_and_note_and_sorts():
@@ -117,3 +121,78 @@ def test_all_area_rule_expands_to_each_region(monkeypatch):
     rows = fi.Checker(roots, 2027).run([fi.Feature("tool-system", "明細", [fi.Dep("root", "財報")])])
     assert [r["地區"] for r in rows] == fi.ALL5
     assert {r["地區"]: r["結果"] for r in rows}["高雄"] == fi.TODO
+
+
+class _Sheets:
+    """run() 用到的最小 Sheets 模擬：記錄寫入。"""
+
+    def __init__(self, tables, id_tables):
+        self.tables, self.id_tables, self.writes = tables, id_tables, []
+
+    def spreadsheets(self):
+        return self
+
+    def values(self):
+        return self
+
+    def get(self, spreadsheetId, range=None, fields=None):
+        if range is None:
+            return _R({"sheets": []})
+        return _R({"values": self.tables.get(range.split("'")[1], [])})
+
+    def batchGet(self, spreadsheetId, ranges):
+        k1, values = self.id_tables[spreadsheetId]
+        return _R({"valueRanges": [{"values": [[k1]]}, {"values": values}]})
+
+    def batchUpdate(self, spreadsheetId, body):
+        self.writes.extend(body.get("data", []))
+        return _R({})
+
+    def update(self, spreadsheetId, range, valueInputOption, body):
+        self.writes.append({"id": spreadsheetId, "range": range, "values": body["values"]})
+        return _R({})
+
+
+class _R:
+    def __init__(self, v):
+        self.v = v
+
+    def execute(self):
+        return self.v
+
+
+ID_VALUES = [[], [], ["功能", "2026 檔名", "2026 ID", "2026 GID", "2027 檔名", "2027 ID"],
+             ["a", "2026x", "o", "0", "2027x", "n"]]
+
+
+def _run_switch(monkeypatch, today_year):
+    monkeypatch.setattr(year_roots, "resolve", _fake_resolve())
+    roots = _roots([["財報", "台北", "R", "", "{YYYY}年", "", "台北{YYYY}財報", "", "", "", "比對"]])
+    sheets = _Sheets(
+        {"參數設定": [["h"], ["財務管理", "年度review", "共用", "年度彙總列代號", "2026", "TRUE"]]},
+        {sid: ("2026", ID_VALUES) for sid in fi.ID_TABLES.values()})
+    msg, rows = fi.run(sheets, "m", roots, 2027, [], write=False, today_year=today_year)
+    return sheets, roots, rows
+
+
+def test_run_switches_roots_anytime_but_params_and_k1_only_from_new_year(monkeypatch):
+    sheets, roots, rows = _run_switch(monkeypatch, today_year=2026)
+    assert roots.rules[0].mode == year_roots.MODE_ROOT
+    assert any(w.get("range") == "'年度根目錄設定'!K4" for w in sheets.writes)
+    assert not any("參數設定" in w.get("range", "") or w.get("range", "").endswith("K1") for w in sheets.writes)
+    assert rows[0]["功能"] == "自動切換紀錄"
+    k1 = [r for r in rows if r["檢查項目"] == "K1 參照年度"]
+    assert {r["結果"] for r in k1} == {fi.PENDING}
+
+    sheets, roots, rows = _run_switch(monkeypatch, today_year=2027)
+    assert any(w.get("range") == "'參數設定'!E2" for w in sheets.writes)
+    assert sum(1 for w in sheets.writes if w.get("range", "").endswith("!K1")) == len(fi.ID_TABLES)
+    k1 = [r for r in rows if r["檢查項目"] == "K1 參照年度"]
+    assert {r["結果"] for r in k1} == {fi.OK}
+    assert all("已自動切換 2026 → 2027" in r["新年度檔／說明"] for r in k1)
+
+
+def test_default_year():
+    from datetime import datetime
+    assert fi.default_year(datetime(2027, 1, 1)) == 2027
+    assert fi.default_year(datetime(2026, 12, 2)) == 2027
