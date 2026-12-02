@@ -70,7 +70,8 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
             return
         # 2026-12-02 Jenny：每月5日／10日（固定費用）只讀請款記錄、各區固定費用匯款，不要顯示月初那串
         loading = ("讀取月排程 Log、儲值金紀錄、藍新／鯨躍紀錄、請款記錄、本機 Agent 任務中…" if is_month_start
-                   else "讀取請款記錄／台北（查信項目）、各區固定費用匯款中…")
+                   else "讀取各區行銷費用總表、台北財報分錄、各區財報中…" if keys and "fixed_remit" in keys
+                   else "讀取請款記錄／台北（眾點／震旦行／Amazon）中…")
         with st.spinner(loading):
             st.session_state[f"{prefix}_result"] = (period, collect(first_day_after(period), log=log))
         reset_select_all(prefix)

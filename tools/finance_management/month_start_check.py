@@ -145,7 +145,7 @@ def fixed_remit_row(period: str, status, err: str = "") -> dict:
     nxt = f"{int(period[:4]) + (period[4:] == '12')}{1 if period[4:] == '12' else int(period[4:]) + 1:02d}"
     odd = int(period[4:6]) % 2 == 1
     note = (f"台中／桃園／新竹讀行銷費用總表 {period[:4]}.{period[4:]} 那欄，10 日匯款；"
-            + (f"高雄及學院記 {period[:4]}/{period[4:]}、{nxt[:4]}/{nxt[4:]}（台北欄＝學院）" if odd else "高雄及學院期別雙月不記"))
+            + (f"高雄及學院記 {period[:4]}/{period[4:]}、{nxt[:4]}/{nxt[4:]}（台北欄＝學院）" if odd else "高雄及學院單月執行不用記"))
     required = REMIT_AREAS + (tuple(FIXED_AMOUNT_COLUMNS.values()) if odd else ())
     if status is None:
         return make_row("fixed_remit", label, _error_cells(err), "", required=required, remind=False, note=note)
@@ -160,7 +160,7 @@ def fixed_remit_row(period: str, status, err: str = "") -> dict:
     for area, col in FIXED_AMOUNT_COLUMNS.items():
         item = by_area.get(area)
         if not odd:
-            cells[col] = (NA, f"{area}：期別雙月不記")
+            cells[col] = (NA, f"{area}：單月執行不用記")
         elif item is None:
             cells[col] = (FAIL, f"{area}：沒有計畫")
         else:
