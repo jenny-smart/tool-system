@@ -132,7 +132,9 @@ def _mail_missing(month: str, labels) -> list[str]:
         status = tfe.mail_status(period, labels)
     except Exception as exc:
         return [f"讀取請款記錄失敗：{str(exc)[:60]}"]
-    return [f"{period[:4]}.{period[4:]}-{label}" for label, done in status.items() if not done]
+    # 台灣連線記執行月份（＝month），其他記期別月份（上個月）
+    return [f"{(month if label == '台灣連線' else period)[:4]}.{(month if label == '台灣連線' else period)[4:]}-{label}"
+            for label, done in status.items() if not done]
 
 
 def fixed_expense_mail_item(month: str) -> dict:
@@ -143,7 +145,7 @@ def fixed_expense_mail_item(month: str) -> dict:
 
 
 def tradevan_item(month: str) -> dict:
-    """台灣連線（2026-12-02 Jenny：原本 1 日 06:00 固定費用排程查信，改放月度盤點）：記期別月份，1 日起要做。"""
+    """台灣連線（2026-12-02 Jenny：原本 1 日 06:00 固定費用排程查信，改放月度盤點）：跟辦公室租金一樣記執行月份，1 日起要做。"""
     missing = _mail_missing(month, ("台灣連線",))
     return item("tradevan", "台北固定費用（台灣連線）", month_day(month, 1),
                 not missing, ("還沒新增：" + "、".join(missing)) if missing else "已新增到請款記錄")

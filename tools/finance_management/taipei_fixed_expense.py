@@ -198,30 +198,17 @@ def _already_submitted(existing: set[str], memo: str) -> bool:
 
 
 LEGACY_TRADEVAN_LAST_PERIOD = "202610"
-# 2026-12-02 Jenny：台灣連線跟震旦行／Amazon 一樣記期別月份（例 12/1 期別 202611 記 2026.11-台灣連線）。
-# 202611 是改回來的第一期：11/1 舊規則（記隔月）已寫過一筆「2026.11-台灣連線」（那是 10 月期別的），
-# 所以這期只認 12 月以後新增的「2026.11-台灣連線」或舊規則的「2026.12-台灣連線」為已新增。
-TRADEVAN_SWITCH_PERIOD = "202611"
+# 2026-12-02 Jenny：台灣連線跟辦公室租金／管理費一樣記「執行月份」（＝期別的隔月），
+# 例 12/1 執行（期別 202611）記 2026.12-台灣連線。202610 以前另認舊的期別月份寫法。
 
 
 def _tradevan_submitted(service, spreadsheet_id: str, sheet_title: str, existing: set[str], period: str,
                         period_label: str, next_label: str) -> bool:
     label = "台灣連線"
-    if period < TRADEVAN_SWITCH_PERIOD:  # 舊規則：記隔月（202610 以前另認期別月份）
-        return _already_submitted(existing, f"{next_label}-{label}") or (
-            period <= LEGACY_TRADEVAN_LAST_PERIOD and _already_submitted(existing, f"{period_label}-{label}"))
-    if period > TRADEVAN_SWITCH_PERIOD:
-        return _already_submitted(existing, f"{period_label}-{label}")
-    if _already_submitted(existing, f"{next_label}-{label}"):  # 12/1 舊規則已記成 2026.12
-        return True
-    result = service.spreadsheets().values().get(spreadsheetId=spreadsheet_id, range=f"'{sheet_title}'!C:E").execute()
-    switch_start = f"{_next_period(period)[:4]}/{_next_period(period)[4:]}"
-    for row in result.get("values", []):
-        when = str(row[0]).strip().replace("-", "/") if row else ""
-        memo = str(row[2]).strip() if len(row) > 2 else ""
-        if _already_submitted({memo}, f"{period_label}-{label}") and when[:7] >= switch_start:
-            return True
-    return False
+    return _already_submitted(existing, f"{next_label}-{label}") or (
+        period <= LEGACY_TRADEVAN_LAST_PERIOD and _already_submitted(existing, f"{period_label}-{label}"))
+
+
 MAIL_ITEMS = ("Amazon Web Services", "震旦行", "眾點", "台灣連線")
 RENT_LABELS = tuple(label for label, *_rest in OFFICE_RENT_ITEMS)
 
@@ -229,8 +216,8 @@ RENT_LABELS = tuple(label for label, *_rest in OFFICE_RENT_ITEMS)
 def submit_taipei_fixed_expenses(period: str, run_type: str = "手動", only: set[str] | None = None) -> dict[str, Any]:
     """period＝費用期別（上個月）；查 period 隔月收到的信。
     辦公室租金、辦公室管理費是預付當月（2026-11 Jenny）：費用說明記隔月（＝執行的月份），
-    例如期別 202611（12/1 執行）記成 2026.12-辦公室租金；
-    台灣連線、震旦行、Amazon、行銷費用（眾點）記期別月份 2026.11（2026-12-02 Jenny：台灣連線改記期別月份）。
+    例如期別 202611（12/1 執行）記成 2026.12-辦公室租金；台灣連線也記執行月份 2026.12（2026-12-02 Jenny）；
+    震旦行、Amazon、行銷費用（眾點）記期別月份 2026.11。
     only：只處理這些項目（MAIL_ITEMS／RENT_LABELS 的名稱），None＝全部。"""
     period = (period or "").strip()
     if not re.fullmatch(r"\d{6}", period):
@@ -309,8 +296,7 @@ def submit_taipei_fixed_expenses(period: str, run_type: str = "手動", only: se
                     try:
                         messages = _matching_messages(imap, TRADEVAN_SUBJECT, invoice_since, invoice_before)
                         amount, detail = sum_tradevan_invoices(messages)
-                        tradevan_label = next_label if period < TRADEVAN_SWITCH_PERIOD else period_label
-                        rows.append(["待付款", "", now, "行銷費用", f"{tradevan_label}-{label}" + (f"，{detail}" if detail else ""),
+                        rows.append(["待付款", "", now, "行銷費用", f"{next_label}-{label}" + (f"，{detail}" if detail else ""),
                                      amount, "", "Jenny", ""])
                         items.append({"label": label, "amount": amount, "matched": None, "status": "成功"})
                         items[-1]["matched"] = len(messages)
@@ -357,7 +343,7 @@ MONTH_START_MAIL_ITEMS = ("眾點", "震旦行", "Amazon Web Services")  # 台�
 
 
 def mail_status(period: str, labels=MONTH_START_MAIL_ITEMS) -> dict[str, bool]:
-    """請款記錄／台北是否已有期別月份的查信項目（月初盤點用；台灣連線依 TRADEVAN_SWITCH_PERIOD 規則）。"""
+    """請款記錄／台北是否已有期別月份的查信項目（月初盤點用；台灣連線看執行月份）。"""
     period_label = f"{period[:4]}.{period[4:6]}"
     nxt = _next_period(period)
     next_label = f"{nxt[:4]}.{nxt[4:6]}"
