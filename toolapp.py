@@ -3869,6 +3869,8 @@ def integrated_display(name: str) -> str:
     return f"{name.replace('（每月10日）', '')}　〔{cycle[1]}〕"
 
 
+HIDDEN_FINANCE_PREFIXES = ("【財報】", "【儲值金】")  # 2026-12-02 Jenny：改用整合執行（儲值金完整流程照樣在）
+
 FINANCE_TASKS = [
     {"name": "【本機 Agent】同步／啟動", "handler": start_local_agent_service, "enabled": True},
     # 整合執行：都先「盤點」目前可做的項目（預設打勾、可全選）再執行。
@@ -4017,7 +4019,9 @@ SYSTEM_FUNCTIONS_BY_TYPE = {
     "掃描並歸檔401附件",
     ],
     # ────────────────────────────────────────────────────────
-    "finance_management": [task["name"] for task in FINANCE_TASKS],
+    # 2026-12-02 Jenny：下拉選單不顯示【財報】、【儲值金】分組（程式保留，整合執行照樣呼叫）
+    "finance_management": [task["name"] for task in FINANCE_TASKS
+                           if not task["name"].startswith(HIDDEN_FINANCE_PREFIXES)],
     "staff_payroll": [
         "內勤結算",
         "內勤PDF產出",
@@ -4372,7 +4376,9 @@ with func_col:
         # 財務管理項目多，依名稱的「【分類】」前綴自動分組，組間插入不可選
         # 的分類標題列，選單看起來比較好找。
         _finance_display_options, _finance_headers = _grouped_select_options(functions_for_system(selected_system))
-        _finance_default_index = 0
+        # 預設選第一個功能（不是分類標題），避免一進財務管理就停在「這是分類標題」
+        _finance_default_index = next(
+            (i for i, name in enumerate(_finance_display_options) if name not in _finance_headers), 0)
         _finance_prev_pick = st.session_state.get("selected_function_display")
         if _finance_prev_pick in _finance_display_options:
             _finance_default_index = _finance_display_options.index(_finance_prev_pick)

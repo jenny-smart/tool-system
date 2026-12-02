@@ -183,7 +183,7 @@ def run_fixed_expense_mail(today: date) -> int:
     last_run = fixed_expense_mail_is_last_run(today)
     if result["errors"] and last_run:
         remind(f"【固定費用】台北查信還有 {len(result['errors'])} 項沒查到",
-               "\n".join(result["errors"]) + "\n\n請確認信件後到 Tools App【財報】台北固定費用請款補做。",
+               "\n".join(result["errors"]) + "\n\n請確認信件後到 Tools App【整合執行】台北固定費用（眾點／震旦行／Amazon）或月度盤點（台灣連線）補做。",
                "【固定費用】台北查信")
     return 1 if result["errors"] and last_run else 0
 

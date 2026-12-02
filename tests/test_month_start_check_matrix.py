@@ -594,3 +594,15 @@ def test_odd_period_kaohsiung_and_academy_in_remit_row():
     assert queued == [("fubon.fixed_expense_transfer", "桃園")]
 
 
+
+
+def test_remit_row_writes_missing_entries_without_remit_checkbox():
+    """2026-12-02：【財報】選單拿掉後，已匯款只缺分錄的地區在各區固定費用直接補寫分錄。"""
+    row = chk.make_row("fixed_remit", "各區固定費用", {"桃園": (chk.FAIL, "已匯，待寫分錄"), "新竹": (chk.FAIL, "待匯款")},
+                       "fixed_remit", required=("桃園", "新竹"),
+                       extra={"remit": {"桃園": {"entries_only": True}, "新竹": {"entries_only": False}}})
+    written, queued = [], []
+    messages = chk.run_rows([row], DAY, lambda a, p, created_by: queued.append(p["area"]) or {}, log=lambda _t: None,
+                            runners={"fixed_entries": lambda p, a: written.append((p, a)) or {"statement_rows": 3}})
+    assert written == [("202610", "桃園")] and queued == []
+    assert any("補寫財報分錄 3 列" in m for m in messages) and any("新竹：沒有勾選" in m for m in messages)
