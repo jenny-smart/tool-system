@@ -69,7 +69,7 @@ def test_rows_per_function_and_area_with_done_mark():
     remit = mid["fixed_remit"]  # 10 日匯款
     assert remit["todo"] == ["桃園"] and not remit["remind"] and remit["runnable"]
     assert remit["cells"]["新竹"][0] == chk.NA and remit["cells"]["高雄"][0] == chk.NA
-    assert remit["cells"]["台北"] == (chk.NA, "學院：期別雙月不記")  # 期別 202610 雙月：高雄及學院不記
+    assert remit["cells"]["台北"] == (chk.NA, "學院：單月執行不用記")  # 期別 202610 雙月：高雄及學院不記
     mail = mid["fixed_mail"]
     assert mail["label"] == "台北固定費用（眾點／震旦行／Amazon）"
     assert mail["todo"] == ["台北"] and mail["mail_items"] == ["震旦行"] and not mail["remind"]
