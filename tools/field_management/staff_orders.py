@@ -4,6 +4,8 @@
 每天「外場訂單」跑完後，於各區當年度「內勤工作表單」重寫「專員訂單」工作表：
 - 範圍：上個月 1 日～今天（服務日期 ≤ 今天的訂單，派班專員已確定；今天以後可能再改，不列）
 - 本月資料取今天的訂單匯出檔；上個月資料取上個月最後一天的匯出檔（Drive 已有，不再多打後台）
+  月底清理會把「訂單資料」裡的匯出檔全部丟到垃圾桶，所以月初找不到上個月的檔時，
+  改用昨天寫好的「專員訂單」裡上個月的列（跨年時讀前一年的內勤工作表單）
 - 只留表單需要的欄位；每天整張重寫，大小固定約兩個月，不會累積
 不動「訂單資料」（其他功能也在用）。
 """
@@ -87,6 +89,18 @@ def build_staff_orders(this_month_export: list[list[Any]], prev_month_export: li
             rows[(rec["訂單編號"], rec["服務日期"])] = rec
     body = sorted(rows.values(), key=lambda r: (r["服務日期"], r["服務時間"], r["訂單編號"]))
     return [FIELDS] + [[r[f] for f in FIELDS] for r in body]
+
+
+def read_staff_orders(sheets, spreadsheet_id: str) -> list[list[str]] | None:
+    """讀目前的「專員訂單」分頁（含表頭）；沒有這個分頁回傳 None。"""
+    try:
+        res = sheets.spreadsheets().values().get(
+            spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A:{chr(64 + len(FIELDS))}",
+        ).execute()
+    except Exception:
+        return None
+    values = res.get("values", [])
+    return values or None
 
 
 def write_staff_orders(sheets, spreadsheet_id: str, values: list[list[str]], log=print) -> int:
