@@ -215,15 +215,52 @@ def _lemon_sort_key(day: str, today: dt.date) -> tuple:
     return (year, month, mday)
 
 
-def lemon_lines(counts: dict, today: dt.date) -> list[str]:
-    """依時段分三行：上午｜…、下午｜…、全天｜…；日期由近到遠，2 人以上寫「日期×人數」。"""
+SLOTS = ("上午", "下午", "全天", "晚上")
+
+
+def _lemon_months(keys: Iterable[tuple[str, str]], today: dt.date) -> list[tuple[str, list[tuple[str, str]]]]:
+    """[(MM/DD, 時段)] → [("1 月", [(MM/DD, 時段)…])]，月份由近到遠。"""
+    by_month: dict[tuple, list] = {}
+    for day, slot in keys:
+        y, m, _d = _lemon_sort_key(day, today)
+        by_month.setdefault((y, m), []).append((day, slot))
+    return [(f"{m} 月", by_month[(y, m)]) for (y, m) in sorted(by_month)]
+
+
+def lemon_lines(counts: dict, today: dt.date, old: Optional[dict] = None) -> list[str]:
+    """2026-12-02 Jenny 嫌亂：依月份分組、月份下依時段一行，日期只寫幾號（2 人以上「日×人數」）；
+    比前一天多的日期前面標「＋」，不再另列一長串變動。"""
     lines = []
-    for slot in ("上午", "下午", "全天", "晚上"):
-        days = sorted((d for (d, s) in counts if s == slot), key=lambda d: _lemon_sort_key(d, today))
-        if days:
-            parts = [d if counts[(d, slot)] == 1 else f"{d}×{counts[(d, slot)]}" for d in days]
-            lines.append(f"  {slot}｜{'、'.join(parts)}")
+    for month, keys in _lemon_months(counts, today):
+        lines.append(f"  {month}")
+        for slot in SLOTS:
+            days = sorted((d for d, s in keys if s == slot), key=lambda d: _lemon_sort_key(d, today))
+            if not days:
+                continue
+            parts = []
+            for d in days:
+                n = counts[(d, slot)]
+                mark = "＋" if old is not None and n > old.get((d, slot), 0) else ""
+                parts.append(f"{mark}{int(d[3:])}" + (f"×{n}" if n > 1 else ""))
+            lines.append(f"    {slot}｜{'、'.join(parts)}")
     return lines
+
+
+def lemon_change(counts: dict, old: dict, today: dt.date) -> str:
+    """一行摘要：「＋25 人次（日期前標＋）｜－3：1 月 5 上午、12 下午」；減少的已不在清單上，才列出日期。"""
+    plus = sum(max(0, v - old.get(k, 0)) for k, v in counts.items())
+    gone = {k: v - counts.get(k, 0) for k, v in old.items() if v > counts.get(k, 0)}
+    parts = []
+    if plus:
+        parts.append(f"＋{plus} 人次（日期前標＋）")
+    if gone:
+        items = []
+        for month, keys in _lemon_months(gone, today):
+            days = sorted(keys, key=lambda k: (_lemon_sort_key(k[0], today), SLOTS.index(k[1]) if k[1] in SLOTS else 9))
+            items.append(f"{month} " + "、".join(f"{int(d[3:])} {s}" + (f"×{gone[(d, s)]}" if gone[(d, s)] > 1 else "")
+                                                for d, s in days))
+        parts.append(f"－{sum(gone.values())}：" + "；".join(items))
+    return "｜".join(parts)
 
 
 # ── 解析各類紀錄 ─────────────────────────────────────
@@ -644,15 +681,9 @@ def build(records: list[Record], day: dt.date, prev: Optional[dict] = None,
         n.append(f"【檸檬人待換】{lemon_head}")
         old = prev.get("lemon")
         if old is not None:
-            plus = [f"{k[0]} {k[1]}" + (f"×{v - old.get(k, 0)}" if v - old.get(k, 0) > 1 else "")
-                    for k, v in sorted(lemon.items()) if v > old.get(k, 0)]
-            minus = [f"{k[0]} {k[1]}" + (f"×{v - lemon.get(k, 0)}" if v - lemon.get(k, 0) > 1 else "")
-                     for k, v in sorted(old.items()) if v > lemon.get(k, 0)]
-            change = "｜".join(x for x in (("＋" + "、".join(plus)) if plus else "",
-                                           ("－" + "、".join(minus)) if minus else "") if x)
-            if change:
-                n.append(f"  變動：{change}")
-        n += lemon_lines(lemon, day)
+            change = lemon_change(lemon, old, day)
+            n.append(f"  變動：{change}" if change else "  變動：無")
+        n += lemon_lines(lemon, day, old)
     clear = parse_clear(business)
     if clear:
         n.append("【清空檸檬人】" + "，".join(f"{r} {'／'.join(v)} 人" for r, v in clear.items()))
