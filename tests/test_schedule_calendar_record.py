@@ -206,3 +206,34 @@ def test_result_lines_prefer_one_line_per_region():
         "台北／客人備註：貼入 6 筆（符合 6 筆）", "台北／客服備註：貼入 8 筆（符合 8 筆）",
         "台中／客人備註：貼入 1 筆（符合 1 筆）", "台中／客服備註：沒有資料", "⚠️ 記入行事曆失敗：HttpError 404"]
 
+
+
+def test_record_skips_runs_already_digested(monkeypatch):
+    """2026-12-01：19:01 統整刪掉紀錄後，19:10 記錄器不可把 19:00 前結束的 run 再記回來。"""
+    monkeypatch.setenv("GITHUB_REPOSITORY", "jenny-smart/tool-system")
+    monkeypatch.setenv("GH_TOKEN", "t")
+    rules = [_rule("notify", "通知")]
+    before = dict(_run(1, "cloud-20261201T1800-notify"), updated_at="2026-12-01T10:50:00Z")   # 18:50 結束
+    after = dict(_run(2, "cloud-20261201T1900-notify"), updated_at="2026-12-01T11:05:00Z")    # 19:05 結束
+
+    def api(path, repo="", token=""):
+        return {"jobs": []} if "/jobs" in path else {"workflow_runs": [before, after]}
+
+    service = MagicMock()
+    events = service.events.return_value
+    events.list.return_value.execute.return_value = {"items": []}   # 已被統整刪光
+    now = dt.datetime(2026, 12, 1, 19, 10, tzinfo=cr.TZ)
+    assert cr.digest_floor(now) == dt.datetime(2026, 12, 1, 19, 0, tzinfo=cr.TZ)
+    assert cr.digest_floor(now.replace(hour=18)) == dt.datetime(2026, 11, 30, 19, 0, tzinfo=cr.TZ)
+    count = cr.record(now=now, rules=rules, api=api, service=service, calendar_id="x",
+                      log=lambda _t: None, fetch_log=lambda *a, **k: "", alerts_api=MagicMock(read_rows=lambda: []))
+    assert count == 1
+    assert events.insert.call_args.kwargs["body"]["extendedProperties"]["private"]["schedule_run"].endswith("#2")
+    assert "q" not in events.list.call_args.kwargs   # 去重不用全文搜尋（索引延遲會重複記）
+
+    # 每日統整開始前補記：floor＝統整範圍起點，截止前結束的也要記
+    events.insert.reset_mock()
+    count = cr.record(now=now, rules=rules, api=api, service=service, calendar_id="x", log=lambda _t: None,
+                      fetch_log=lambda *a, **k: "", alerts_api=MagicMock(read_rows=lambda: []),
+                      floor=dt.datetime(2026, 11, 30, 19, 0, tzinfo=cr.TZ))
+    assert count == 2

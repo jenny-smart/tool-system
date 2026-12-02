@@ -717,8 +717,18 @@ def digest_calendar_id() -> str:
 
 def run(day: Optional[dt.date] = None, dry_run: bool = False, service=None, source_id: str = "",
         target_id: str = "", rules=None, is_workday=None, log: Callable[[str], None] = print) -> dict:
-    day = day or dt.datetime.now(TZ).date()
+    today = dt.datetime.now(TZ).date()
+    flush = day is None or day == today   # 補跑以前的日子不補記，免得把已統整過的 run 又記回來
+    day = day or today
     start, end = window(day)
+    if service is None and not dry_run and flush:
+        # 先把截止前已完成、記錄器還沒記到的 run 補記進來（之後記錄器不再記截止前的 run，避免刪後重記）
+        try:
+            from tools.scheduling import calendar_record
+
+            calendar_record.record(now=min(dt.datetime.now(TZ), end + dt.timedelta(hours=1)), floor=start, log=log)
+        except Exception as exc:
+            log(f"⚠️ 統整前補記排程紀錄失敗：{exc}")
     if service is None:
         from tools.orders_system import calendar_notify
 

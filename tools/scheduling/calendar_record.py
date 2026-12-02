@@ -283,10 +283,11 @@ def run_id(repo: str, run: dict) -> str:
 
 
 def recorded_ids(service, calendar_id: str, since: dt.datetime) -> set[str]:
+    # 不用 q＝全文搜尋：搜尋索引會延遲，剛建的事件 10 分鐘後還搜不到 → 同一個 run 被記兩次（2026-12-01 實際發生）
     ids, page = set(), None
     while True:
         resp = service.events().list(calendarId=calendar_id, timeMin=since.isoformat(), singleEvents=True,
-                                     q=TITLE_PREFIX, maxResults=250, pageToken=page).execute()
+                                     maxResults=250, pageToken=page).execute()
         for event in resp.get("items", []):
             value = ((event.get("extendedProperties") or {}).get("private") or {}).get(PROPERTY)
             if value:
@@ -351,14 +352,35 @@ def run_results(jobs: list[dict], repo: str, fetch_log: Callable = fetch_job_log
     return results[:MAX_RESULT_LINES + 10]
 
 
+DIGEST_CUTOFF = dt.time(19, 0)   # 與 daily_digest.CUTOFF 相同
+
+
+def digest_floor(now: dt.datetime) -> dt.datetime:
+    """最近一次每日統整的截止時間（≤ now）。之前結束的 run 已被統整並刪除，不可再記。"""
+    cutoff = dt.datetime.combine(now.date(), DIGEST_CUTOFF, TZ)
+    return cutoff if now >= cutoff else cutoff - dt.timedelta(days=1)
+
+
 def record(now: Optional[dt.datetime] = None, rules: Optional[list[ss.Rule]] = None, api: Callable = github_api,
            service=None, calendar_id: str = "", log: Callable[[str], None] = print,
-           fetch_log: Callable = fetch_job_log, alerts_api=None) -> int:
+           fetch_log: Callable = fetch_job_log, alerts_api=None, floor: Optional[dt.datetime] = None) -> int:
+    """floor：結束時間早於此的 run 不記。預設＝最近一次統整截止（19:00）；
+    每日統整開始前會用「統整範圍起點」呼叫一次，把截止前完成、還沒記的 run 補進來再統整。
+    （2026-12-02：統整 19:01 刪掉紀錄後，19:10 的記錄器因去重靠行事曆事件、又往回 6 小時把
+    財報營收 ⑥–⑩ 等 run 重記一遍，落在已統整完的範圍裡永遠不會被彙整。）"""
     now = (now or dt.datetime.now(TZ)).astimezone(TZ)
     since = now - dt.timedelta(hours=LOOKBACK_HOURS)
+    floor = floor or digest_floor(now)
     if rules is None:
         rules, _ok = ss.load_rules(log=log)
     runs = completed_runs(rules, since, api=api, log=log)
+    kept = []
+    for item in runs:
+        finished = _local(item[1].get("updated_at"))
+        if finished and finished < floor:
+            continue
+        kept.append(item)
+    runs = kept
     if not runs:
         log("完成記行事曆：沒有新完成的排程")
         return 0
