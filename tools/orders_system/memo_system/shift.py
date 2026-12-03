@@ -8,6 +8,17 @@
    讓 submit_shift_payload 能帶著這些欄位一起送出，符合 Laravel 的 method spoofing。
 2. submit_shift_payload 加上 month 參數，POST URL 帶 ?month=YYYY-MM。
 3. clear_person_shift_dates 確認當月有勾選才送出，無勾選直接略過。
+
+v2026.11.22-1：清空未配班檸檬人時，若該檸檬人當天另一個時段排在訂單上（含檸檬保留單），
+只保留訂單時段的勾選（例 全8 → 下3），不再整天清空（整天清空後台不會存，未配班會一直留著）。
+
+v2026.11.20-1：新增 count_order_lemons_range／format_lemon_progress：
+掃描 /schedule，統計每日上午／下午／全天「非檸檬保留單」訂單裡的檸檬人
+（灰底未配班名單不算；同一位客人當天多張單且客服備註有「檸檬人勿動」的合併訂單也不算），
+產生「檸檬人待換專員進度」文字。
+
+v2026.11.09-1：排班頁解析與送出欄位改用 shared/shift_page.py，
+與所有成單自動補檸檬人共用同一套程式（行為不變）。
 """
 import re
 from datetime import date, timedelta
@@ -17,6 +28,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from . import memo
+from shared.shift_page import parse_shift_page, build_shift_payload
 
 # -----------------------------------------------------------------------------
 # 類型對照表
@@ -186,28 +198,8 @@ def get_shift_page_state(
     url = f"{memo.BASE_URL}/cleaner1/{cleaner_id}/shift"
     r = memo.session_get(session, url, params={"month": month})
     r.raise_for_status()
-    soup = BeautifulSoup(r.text, "html.parser")
-
-    token_el = soup.select_one('input[name="_token"]')
-    token = token_el.get("value", "") if token_el else ""
-
-    # 抓所有 hidden input（排除 _token 本身，因為已單獨處理）
-    hidden_fields: Dict[str, str] = {}
-    for el in soup.select('input[type="hidden"]'):
-        name = el.get("name", "")
-        value = el.get("value", "")
-        if name and name != "_token":
-            hidden_fields[name] = value
-
-    # 抓已勾選的 shift_ radio
-    existing: Dict[str, str] = {}
-    for el in soup.select('input[name^="shift_"][checked]'):
-        name = el.get("name", "")
-        value = el.get("value", "")
-        key = name[len("shift_"):]
-        if value:
-            existing[key] = value
-
+    # v2026.11.09-1：與成單補檸檬人共用 shared/shift_page.py 解析。
+    token, existing, hidden_fields = parse_shift_page(r.text)
     return token, existing, hidden_fields
 
 
@@ -264,12 +256,8 @@ def submit_shift_payload(
     params = {"month": month} if month else {}
     referer = f"{url}?month={month}" if month else url
 
-    payload = {f"shift_{k}": v for k, v in merged.items()}
-    payload["_token"] = token
-
-    # 帶入 _method=PUT 等 Laravel hidden 欄位
-    if hidden_fields:
-        payload.update(hidden_fields)
+    # 帶入 _method=PUT 等 Laravel hidden 欄位（共用 shared/shift_page.py）
+    payload = build_shift_payload(token, merged, hidden_fields)
 
     resp = memo.session_post(
         session,
@@ -543,11 +531,56 @@ def date_range(date_start: str, date_end: str) -> List[str]:
     return days
 
 
+_SLOT_LABELS = {(slot, value): label for label, (slot, value) in TYPE_MAP.items()}
+
+
+def _slot_label(slot: str, value: str) -> str:
+    return _SLOT_LABELS.get((slot, value), f"{slot}={value}")
+
+
+def period_to_slot(period: str) -> Optional[tuple]:
+    """班表時段（例 14:00-17:00）→ 排班勾選 (slot, value)；全天時段 → ("all", "6"／"8")。"""
+    m = re.search(r"(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})", str(period or ""))
+    if not m:
+        return None
+    value = f"{int(m.group(1)):02d}{m.group(2)}-{int(m.group(3)):02d}{m.group(4)}"
+    for slot, v in TYPE_MAP.values():
+        if v == value:
+            return slot, v
+    start, end = int(m.group(1)) * 60 + int(m.group(2)), int(m.group(3)) * 60 + int(m.group(4))
+    if start < 12 * 60 < end:  # 跨中午＝全天
+        return "all", "8" if end - start > 7 * 60 else "6"
+    return None
+
+
+def _slot_minutes(value: str) -> int:
+    m = re.fullmatch(r"(\d{2})(\d{2})-(\d{2})(\d{2})", value or "")
+    if not m:
+        return int(value) * 60 if str(value).isdigit() else 0  # 全天：6／8 小時
+    return (int(m.group(3)) * 60 + int(m.group(4))) - (int(m.group(1)) * 60 + int(m.group(2)))
+
+
+def keep_slots_for_periods(periods) -> Dict[str, str]:
+    """這天訂單用到的時段 → 要保留的勾選 {slot: value}；有全天就只留全天，同半天取較長的時段。"""
+    keep: Dict[str, str] = {}
+    for period in periods or []:
+        sv = period_to_slot(period)
+        if not sv:
+            continue
+        slot, value = sv
+        if slot not in keep or _slot_minutes(value) > _slot_minutes(keep[slot]):
+            keep[slot] = value
+    if "all" in keep:
+        return {"all": keep["all"]}
+    return keep
+
+
 def clear_person_shift_dates(
     session: requests.Session,
     name: str,
     dates_to_clear: List[str],
     ui_logger=None,
+    keep_slots: Optional[Dict[str, Dict[str, str]]] = None,
 ) -> Dict:
     """
     清空指定人員在 dates_to_clear 這些日期的整天排班並儲存。
@@ -583,13 +616,21 @@ def clear_person_shift_dates(
             # 先計算這個月起迄範圍內有哪些日期真的有勾選
             removed_keys = []
             month_cleared_dates = []
+            keep_entries: Dict[str, str] = {}
             for d in dates:
+                keep = {f"{d}_{slot}": value for slot, value in ((keep_slots or {}).get(d) or {}).items()}
+                keep_entries.update(keep)
                 day_had_entry = False
                 for slot in ALL_SLOTS:
                     key = f"{d}_{slot}"
-                    if key in existing:
+                    if key in existing and keep.get(key) != existing[key]:
                         removed_keys.append(key)
                         day_had_entry = True
+                if any(existing.get(k) != v for k, v in keep.items()):
+                    day_had_entry = True
+                if keep:
+                    log(f"ℹ️ [{name} {d}] 當天另有訂單，保留訂單時段：" + "、".join(
+                        _slot_label(k.split("_", 1)[1], v) for k, v in keep.items()))
                 if day_had_entry:
                     result["cleared_dates"].append(d)
                     month_cleared_dates.append(d)
@@ -601,7 +642,7 @@ def clear_person_shift_dates(
                 log(f"ℹ️ [{name} {month}] 查詢範圍內這個月沒有任何已勾選的排班，略過")
                 continue
 
-            merged = merge_shift_entries(existing, {}, clear_dates=dates)
+            merged = merge_shift_entries(existing, keep_entries, clear_dates=dates)
             submit_shift_payload(
                 session, cleaner_id, token, merged,
                 month=month,
@@ -860,9 +901,12 @@ def find_unassigned_lemon_bookings(
     r.raise_for_status()
     actual_query_date = _parse_schedule_query_date(r.text, query_date)
     entries = parse_unassigned_lemon_entries(r.text, actual_query_date)
+    usage = parse_order_lemon_usage(r.text, actual_query_date)
     log(f"在 {query_date} 所在那週的清潔班表裡，找到 {len(entries)} 筆未配班清單中的檸檬人佔用紀錄")
     for e in entries:
-        log(f"  - {e['date']}　{e['name']}（原始文字：{e['raw']}）")
+        e["order_periods"] = usage.get((e["date"], e["name"]), [])
+        extra = f"；當天訂單時段 {'、'.join(e['order_periods'])}" if e["order_periods"] else ""
+        log(f"  - {e['date']}　{e['name']}（原始文字：{e['raw']}）{extra}")
     return entries
 
 
@@ -873,12 +917,374 @@ def clear_unassigned_lemon_bookings(
 ) -> List[Dict]:
     log = make_logger(ui_logger)
     by_name: Dict[str, List[str]] = {}
+    keep_by_name: Dict[str, Dict[str, Dict[str, str]]] = {}
     for e in entries:
         by_name.setdefault(e["name"], []).append(e["date"])
+        keep = keep_slots_for_periods(e.get("order_periods"))
+        if keep:  # 當天另一個時段排在訂單上（含檸檬保留單）：只留訂單時段，不整天清空
+            keep_by_name.setdefault(e["name"], {})[e["date"]] = keep
 
     results = []
     for name, dates in by_name.items():
         log(f"\n===== 清空檸檬人：{name}（{sorted(set(dates))}）=====")
-        res = clear_person_shift_dates(session, name, sorted(set(dates)), ui_logger=ui_logger)
+        res = clear_person_shift_dates(session, name, sorted(set(dates)), ui_logger=ui_logger,
+                                       keep_slots=keep_by_name.get(name))
         results.append(res)
     return results
+
+
+# =============================================================================
+# 檸檬人佔位統計（2026-11-20）：每日上午／下午／全天，非保留單訂單裡的檸檬人
+# =============================================================================
+LEMON_COUNT_GROUPS = ("上午", "下午", "全天", "晚上")
+RESERVE_CUSTOMER_KEYWORD = "檸檬保留"
+_PERIOD_RE = re.compile(r"(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})")
+_ORDER_DATE_RE = re.compile(r"^\d{2}-\d{2}(\s+\d{2}-\d{2})*$")  # 訂購日期（可能接著紅字修改日期）
+_UNASSIGNED_RE = re.compile(r"^未配班\s*(\d+)\s*人$")
+_MARKERS = {"V", "X", "D", "v", "x", "d"}
+
+
+def period_group(period: str) -> str:
+    """時段 → 上午／下午／全天／晚上；看不懂回傳空字串。
+
+    上午＝12:30 前結束；下午＝12:00 後開始；晚上＝19:00 後開始；其餘跨中午＝全天。
+    """
+    m = _PERIOD_RE.search(str(period or ""))
+    if not m:
+        return ""
+    start = int(m.group(1)) * 60 + int(m.group(2))
+    end = int(m.group(3)) * 60 + int(m.group(4))
+    if start >= 19 * 60:
+        return "晚上"
+    if start >= 12 * 60:
+        return "下午"
+    if end <= 12 * 60 + 30:
+        return "上午"
+    return "全天"
+
+
+def _clean_line(line: str) -> str:
+    """去掉性別圖示與 V／X／D 標記，只留姓名或專員代號。"""
+    tokens = [t for t in re.split(r"\s+", line.strip()) if t and t not in _MARKERS]
+    text = " ".join(tokens)
+    return re.sub(r"^[♂♀⚥\s]+", "", text).strip()
+
+
+def _parse_cell_orders(cell) -> List[Dict]:
+    """班表一格（某日某時段）→ 訂單清單 [{customer, staff:[...]}]；灰底未配班名單不算訂單。"""
+    for p in cell.select('p[style*="616161"]'):
+        p.decompose()
+    lines = [x.strip() for x in cell.get_text("\n").split("\n") if x.strip()]
+    orders: List[Dict] = []
+    current: Optional[Dict] = None
+    skip = 0
+    expect_customer = False
+    for line in lines:
+        if skip:
+            skip -= 1
+            continue
+        m = _UNASSIGNED_RE.match(re.sub(r"\s+", " ", line))
+        if m:
+            skip = int(m.group(1))
+            current = None
+            expect_customer = False
+            continue
+        if _ORDER_DATE_RE.match(line):
+            current = {"customer": "", "staff": []}
+            orders.append(current)
+            expect_customer = True
+            continue
+        text = _clean_line(line)
+        if not text:
+            continue
+        first = text.split(" ")[0]
+        # 訂購日期下一行＝客人；之後行尾是星等數字的都是這張單的專員（前面不一定有區域編號，
+        # 例如「陳靜怡3」）。客人姓名不會以數字結尾，沒有訂購日期行時才用它開新訂單。
+        if not expect_customer and current is not None and first[-1:].isdigit():
+            current["staff"].append(first)
+            continue
+        if current is None or not expect_customer:
+            current = {"customer": "", "staff": []}
+            orders.append(current)
+        current["customer"] = text
+        expect_customer = False
+    return orders
+
+
+def parse_order_lemon_entries(html: str, query_date: str) -> List[Dict]:
+    """解析 /schedule 一週班表：非「檸檬保留」訂單裡的檸檬人。
+
+    回傳 [{date, period, group, name, raw, customer}]；未配班名單、檸檬保留單都不算。
+    """
+    soup = BeautifulSoup(html or "", "html.parser")
+    results: List[Dict] = []
+    day_orders: Dict[tuple, int] = {}
+    for table in soup.find_all("table"):
+        periods: List[str] = []
+        for tr in table.find_all("tr"):
+            cells = tr.find_all(["td", "th"], recursive=False)
+            if not cells:
+                continue
+            texts = [re.sub(r"\s+", "", c.get_text(" ", strip=True)) for c in cells]
+            if any(_PERIOD_RE.fullmatch(t) for t in texts[1:]):
+                periods = [t if _PERIOD_RE.fullmatch(t) else "" for t in texts]
+                continue
+            if not periods:
+                continue
+            date_val = _row_label_to_date(cells[0].get_text(" ", strip=True), query_date)
+            if not date_val:
+                continue
+            for idx, cell in enumerate(cells[1:], start=1):
+                period = periods[idx] if idx < len(periods) else ""
+                group = period_group(period)
+                if not group:
+                    continue
+                for order in _parse_cell_orders(cell):
+                    key = (date_val, _norm_name(order["customer"]))
+                    day_orders[key] = day_orders.get(key, 0) + 1
+                    if RESERVE_CUSTOMER_KEYWORD in order["customer"]:
+                        continue
+                    for raw in order["staff"]:
+                        parsed = parse_lemon_label(raw)
+                        if parsed:
+                            results.append({
+                                "date": date_val, "period": period, "group": group,
+                                "name": parsed["name"], "raw": raw, "customer": order["customer"],
+                            })
+    for e in results:  # 同一位客人當天在班表上共有幾張單（合併訂單判斷用）
+        e["same_day_orders"] = day_orders.get((e["date"], _norm_name(e["customer"])), 1)
+    return results
+
+
+def parse_order_lemon_usage(html: str, query_date: str) -> Dict[tuple, List[str]]:
+    """/schedule 一週班表：{(日期, 檸檬人): [訂單時段...]}，含檸檬保留單、不含灰底未配班名單。"""
+    soup = BeautifulSoup(html or "", "html.parser")
+    usage: Dict[tuple, List[str]] = {}
+    for table in soup.find_all("table"):
+        periods: List[str] = []
+        for tr in table.find_all("tr"):
+            cells = tr.find_all(["td", "th"], recursive=False)
+            if not cells:
+                continue
+            texts = [re.sub(r"\s+", "", c.get_text(" ", strip=True)) for c in cells]
+            if any(_PERIOD_RE.fullmatch(t) for t in texts[1:]):
+                periods = [t if _PERIOD_RE.fullmatch(t) else "" for t in texts]
+                continue
+            if not periods:
+                continue
+            date_val = _row_label_to_date(cells[0].get_text(" ", strip=True), query_date)
+            if not date_val:
+                continue
+            for idx, cell in enumerate(cells[1:], start=1):
+                period = periods[idx] if idx < len(periods) else ""
+                if not period:
+                    continue
+                cell = BeautifulSoup(str(cell), "html.parser")  # 複本：_parse_cell_orders 會拿掉灰底名單
+                for order in _parse_cell_orders(cell):
+                    for raw in order["staff"]:
+                        parsed = parse_lemon_label(raw)
+                        if parsed:
+                            lst = usage.setdefault((date_val, parsed["name"]), [])
+                            if period not in lst:
+                                lst.append(period)
+    return usage
+
+
+def _norm_name(name: str) -> str:
+    return re.sub(r"[\s♂♀⚥]+", "", str(name or ""))
+
+
+LEMON_KEEP_NOTE = "檸檬人勿動"
+# 2026-11-28 Jenny：「檸檬人勿動」常寫成「檸檬人1勿動」、「檸檬人 2 勿動」，或寫在 **N-J** 後方；
+# 客服備註任何位置符合都算（中間可夾人數與空白）。
+LEMON_KEEP_RE = re.compile(r"檸檬人\s*\d*\s*人?\s*勿動")
+
+
+def has_lemon_keep(text) -> bool:
+    return bool(LEMON_KEEP_RE.search(str(text or "")))
+
+
+def parse_purchase_notices(html: str) -> List[Dict]:
+    """訂單管理列表（/purchase）每張單的客人姓名與客服備註。
+
+    客服備註內容在 <label alt="...">客服備註</label> 的 alt／title 屬性；沒有這個標籤＝空白。
+    """
+    soup = BeautifulSoup(html or "", "html.parser")
+    rows = soup.select("table tbody tr") or soup.select("tr")
+    out = []
+    for tr in rows:
+        if not re.search(r"(LC|TT|KK)\d+", tr.get_text(" ", strip=True)):
+            continue
+        name_tag = tr.select_one('a[href*="/member?keyword"]')
+        name = name_tag.get_text(strip=True) if name_tag else ""
+        notice = ""
+        for label in tr.find_all("label"):
+            if label.get_text(strip=True) == "客服備註":
+                notice = str(label.get("alt") or label.get("title") or "")
+                break
+        if name:
+            out.append({"name": name, "notice": notice})
+    return out
+
+
+def _json_strings(value) -> List[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [x for v in value.values() for x in _json_strings(v)]
+    if isinstance(value, list):
+        return [x for v in value for x in _json_strings(v)]
+    return []
+
+
+def parse_purchase_json_notices(html: str) -> Optional[List[Dict]]:
+    """訂單管理頁內嵌的 Vue purchaseList JSON → [{order_no, names, notice}]；沒有 JSON 回傳 None。
+
+    客服備註欄位名稱不固定，只要訂單資料（不含會員資料）任一文字欄位含「檸檬人勿動」就記在 notice。
+    """
+    from .atm import extract_purchase_list_json
+
+    data = extract_purchase_list_json(html or "")
+    if not data:
+        return None
+    out = []
+    for item in data.get("data") or []:
+        member = item.get("member") or {}
+        names = {str(item.get(k) or "") for k in ("name", "contact_name", "receiver_name")}
+        if isinstance(member, dict):
+            names.add(str(member.get("name") or ""))
+        own = {k: v for k, v in item.items() if k != "member"}
+        notice = "\n".join(x for x in _json_strings(own) if has_lemon_keep(x))
+        out.append({"order_no": str(item.get("order_no") or ""), "names": {n for n in names if n},
+                    "notice": notice})
+    return out
+
+
+def _lemon_keep_customers(session: requests.Session, date_val: str) -> set:
+    """該服務日期，客服備註含「檸檬人勿動」的客人姓名（正規化後）。"""
+    params = memo.blank_list_params()
+    params["clean_date_s"] = params["clean_date_e"] = date_val
+    keep = set()
+    seen_orders = set()
+    seen_pages = set()
+    for page in range(1, 31):
+        params["page"] = str(page)
+        r = memo.session_get(session, f"{memo.BASE_URL}/purchase", params=params)
+        r.raise_for_status()
+        rows = parse_purchase_json_notices(r.text)
+        if rows is None:  # 沒有內嵌 JSON：退回讀表格
+            rows = [{"order_no": "", "names": {x["name"]}, "notice": x["notice"]}
+                    for x in parse_purchase_notices(r.text)]
+        sig = tuple(sorted((x["order_no"], tuple(sorted(x["names"]))) for x in rows))
+        if not rows or sig in seen_pages:
+            break
+        seen_pages.add(sig)
+        new_rows = [x for x in rows if not x["order_no"] or x["order_no"] not in seen_orders]
+        if not new_rows:
+            break
+        for x in new_rows:
+            if x["order_no"]:
+                seen_orders.add(x["order_no"])
+            if has_lemon_keep(x["notice"]):
+                keep |= {_norm_name(n) for n in x["names"]}
+        if len(rows) < 20:
+            break
+    return keep
+
+
+def count_order_lemons_range(
+    session: requests.Session,
+    date_start: str,
+    date_end: str,
+    ui_logger=None,
+) -> Dict:
+    """掃描 date_start～date_end 的 /schedule，統計每日上午／下午／全天非保留單的檸檬人數。
+
+    回傳 {"days": [{date, 上午, 下午, 全天, 晚上, 合計, 明細}], "entries": [...]}；
+    同一天同一類別同一位檸檬人只算一次。
+    """
+    log = make_logger(ui_logger)
+    start = date.fromisoformat(date_start)
+    end = date.fromisoformat(date_end)
+    if end < start:
+        start, end = end, start
+    today = memo.today_tw().date()
+    if start < today:  # 日期不小於今天（今天以前已服務的單不算待換）
+        start = today
+    if end < start:
+        log(f"{date_start} ~ {date_end} 都在今天以前，不統計")
+        return {"days": [], "entries": [], "excluded": [], "merged_kept": []}
+    s_text, e_text = start.isoformat(), end.isoformat()
+
+    entries: List[Dict] = []
+    seen = set()
+    week = start - timedelta(days=start.weekday())
+    while week <= end:
+        r = memo.session_get(session, f"{memo.BASE_URL}/schedule", params={"date": week.isoformat()})
+        r.raise_for_status()
+        actual = _parse_schedule_query_date(r.text, week.isoformat())
+        week_entries = parse_order_lemon_entries(r.text, actual)
+        log(f"{week.isoformat()} 那週：訂單裡（不含檸檬保留）找到 {len(week_entries)} 筆檸檬人")
+        for e in week_entries:
+            key = (e["date"], e["period"], e["name"], e["customer"])
+            if s_text <= e["date"] <= e_text and key not in seen:
+                seen.add(key)
+                entries.append(e)
+        week += timedelta(days=7)
+
+    # 合併訂單：同一位客人當天多張單、且客服備註有「檸檬人勿動」→ 不在待換名單
+    merged_dates = sorted({e["date"] for e in entries if e.get("same_day_orders", 1) >= 2})
+    excluded: List[Dict] = []
+    for d in merged_dates:
+        keep = _lemon_keep_customers(session, d)
+        if not keep:
+            continue
+        for e in [x for x in entries if x["date"] == d and x.get("same_day_orders", 1) >= 2
+                  and _norm_name(x["customer"]) in keep]:
+            entries.remove(e)
+            excluded.append(e)
+    merged_left = sorted({(e["date"], e["customer"]) for e in entries if e.get("same_day_orders", 1) >= 2})
+    if merged_left:
+        log("同一客人當天多張單、但客服備註沒查到「檸檬人勿動」（照算）：" + "、".join(
+            f"{d[5:]} {c}" for d, c in merged_left))
+    if excluded:
+        log(f"排除合併訂單（客服備註有「{LEMON_KEEP_NOTE}」）{len(excluded)} 筆：" + "、".join(
+            f"{e['date'][5:]} {e['customer']} {e['name']}" for e in excluded))
+
+    days: List[Dict] = []
+    cur = start
+    weekday = "一二三四五六日"
+    while cur <= end:
+        d = cur.isoformat()
+        row: Dict = {"日期": d, "星期": weekday[cur.weekday()]}
+        details = []
+        total = 0
+        for g in LEMON_COUNT_GROUPS:
+            names = sorted({e["name"] for e in entries if e["date"] == d and e["group"] == g},
+                           key=lambda n: (len(n), n))
+            row[g] = len(names)
+            total += len(names)
+            for e in sorted((x for x in entries if x["date"] == d and x["group"] == g),
+                            key=lambda x: (x["period"], x["customer"])):
+                details.append(f"{g} {e['period']} {e['customer']}：{e['name']}")
+        row["合計"] = total
+        row["明細"] = "；".join(details)
+        days.append(row)
+        cur += timedelta(days=1)
+    log(f"{s_text} ~ {e_text} 共 {len(entries)} 筆非保留單訂單的檸檬人")
+    return {"days": days, "entries": entries, "excluded": excluded,
+            "merged_kept": [{"date": d, "customer": c} for d, c in merged_left]}
+
+
+def format_lemon_progress(days: List[Dict], title: str = "檸檬人待換專員進度：") -> str:
+    """統計結果 → 可直接貼 LINE 的進度文字，只列有檸檬人的日期、0 的時段不寫。
+
+    例：02/17-上午-1，下午-1
+    """
+    lines = [title]
+    for row in days:
+        parts = [f"{g}-{row.get(g, 0)}" for g in LEMON_COUNT_GROUPS if row.get(g, 0)]
+        if parts:
+            mmdd = str(row["日期"])[5:].replace("-", "/")
+            lines.append(f"{mmdd}-" + "，".join(parts))
+    return "\n".join(lines)

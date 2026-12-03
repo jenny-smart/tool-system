@@ -1,11 +1,37 @@
 # ============================================================
 # 檔名：change_order.py
-# 版本：v3.4
+# 版本：v3.11
 # 模組：清潔異動模組：車馬費 / 異動服務收款 / 異動服務退款
 # 建立日期：2026-06-22
-# 最後更新：2026-08-27
+# 最後更新：2026-12-01
 #
 # Change Log
+# v3.11（2026-12-01）
+# - 查訂單／查會員餘額被後台導回登入頁時，直接報「後台登入已失效」，
+#   不再顯示成「查無資料」或 JSON 解析錯誤（Expecting value: line 1 column 1）。
+# v3.10（2026-11-30）
+# - 回寫系統（階段 B）加收金流／退款金流不得空白（同 tool-system #518）：
+#   扣／回／返儲值金類一律填「儲值金」；其他取 R 欄，R 空白就不回寫該列並提示（其他列照常）。
+#   掃描時先標出缺 R 的列（get_pending_rows → flow_missing），回填前就警示，不用等匯出訂單才發現。
+# v3.9（2026-11-19）
+# - 取消服務（待退款）一般客異動費改為依工作天數：服務前4個工作天以上 5%、
+#   2-3個工作天 30%、0-1個工作天 50%（原本一律 5%）；VIP 仍免收。
+# v3.8（2026-11-15）
+# - 清潔異動同步 ATM 工作表的條件統一為「付款方式（待收款）或退款方式（待退款）
+#   是 ATM」：待收款若 R 欄明確寫了信用卡等非 ATM 付款方式就不再同步；R 欄留空
+#   （人工建單未填）維持原行為照常同步。
+# v3.7（2026-11-13）
+# - 訂單編號查詢仍取不到會員電話時：改用姓名連結的 keyword 到後台會員頁查手機
+#   （唯一一筆才採用）；訂購資訊欄也接受 +886／886 開頭手機。
+# - 仍查不到時，試算不再直接中斷，改由畫面讓專員手動輸入會員電話。
+# v3.6（2026-11-12）
+# - 修正用「訂單編號」查詢後試算出現「此訂單查無會員電話」：原本只從姓名連結
+#   /member?keyword=… 取電話，會員以 email 等非手機當 keyword 時就拿不到。
+#   改為取不到時讀「訂購資訊」欄的手機號碼（09 開頭 10 碼）。
+# v3.5（2026-11-09）
+# - 階段 A 建立「待退款」且退款方式（R 欄）為 ATM 時，同步新增至同地區 ATM
+#   工作表待配對區，做法同待收款（G 公式、I/N/O 下拉選單），L 欄金額為負數
+#   （S 欄退款金額），N/O＝清潔／退款。
 # v3.4
 # - 服務異動的工作天、訂單篩選與加減時判斷統一使用台灣時區日期，避免
 #   Streamlit Cloud 在台灣凌晨仍以 UTC 前一天計算。
@@ -545,6 +571,60 @@ def _member_phone_from_link(tag):
     return keyword if re.fullmatch(r'0[0-9]{8,9}', keyword) else ''
 
 
+def _phone_from_info_cell(row) -> str:
+    """「訂購資訊」欄（第 2 欄）裡的手機號碼；姓名連結 keyword 不是電話時的備援。"""
+    tds = row.select("td")
+    cell = tds[1] if len(tds) > 1 else row
+    text = cell.get_text("\n", strip=True)
+    return normalize_mobile(text)
+
+
+def normalize_mobile(text) -> str:
+    """從文字取出台灣手機號碼，+886／886 開頭轉成 09 開頭；找不到回傳空字串。"""
+    compact = re.sub(r"[\s\-()（）]", "", str(text or ""))
+    m = re.search(r"(?<!\d)(?:\+?886|0)(9\d{8})(?!\d)", compact)
+    return f"0{m.group(1)}" if m else ""
+
+
+def _member_keyword_from_link(tag) -> str:
+    from urllib.parse import urlparse, parse_qs
+    if tag is None:
+        return ""
+    return parse_qs(urlparse(tag.get("href", "")).query).get("keyword", [""])[0].strip()
+
+
+def lookup_phone_by_member_keyword(keyword: str, session: requests.Session, log=None) -> str:
+    """用姓名連結的 keyword（可能是 email 等）查後台會員頁；只有唯一一筆且有手機才採用。"""
+    if not keyword:
+        return ""
+    try:
+        from shared.member_phone_lookup import parse_member_page
+        resp = session.get(f"{BASE_URL}/member", params={"keyword": keyword}, timeout=20)
+        resp.raise_for_status()
+        members, _ = parse_member_page(resp.text)
+    except Exception as exc:
+        if log:
+            log(f"⚠️ 會員頁查電話失敗：{exc}")
+        return ""
+    phones = {normalize_mobile(m.get("phone")) for m in members} - {""}
+    if len(phones) == 1:
+        return phones.pop()
+    if log:
+        log(f"⚠️ 會員頁 keyword={keyword} 找到 {len(members)} 筆會員、{len(phones)} 支手機，無法自動判斷")
+    return ""
+
+
+class BackendLoginExpired(RuntimeError):
+    """後台把請求導回登入頁：登入已失效，不能當成「查無資料」。"""
+
+
+def _raise_if_login_page(resp):
+    url = str(getattr(resp, "url", "") or "").lower()
+    if "/login" in url:
+        raise BackendLoginExpired("後台登入已失效（被導回登入頁），請重新整理頁面重新登入後再查詢")
+    return resp
+
+
 def _parse_order_row(row) -> dict:
     """ 解析 /purchase 查詢結果頁裡的單一筆 <tr>，回傳訂單基本資料 dict（找不到訂單編號則回傳 None） """
     checkbox = row.select_one('input[name="purchase_id[]"]')
@@ -602,7 +682,8 @@ def _parse_order_row(row) -> dict:
         "purchase_id": purchase_id,
         "order_no": order_no,
         "customer_name": customer_name,
-        "phone": _member_phone_from_link(name_tag),
+        "phone": _member_phone_from_link(name_tag) or _phone_from_info_cell(row),
+        "member_keyword": _member_keyword_from_link(name_tag),
         "line_url": line_url,
         "period_text": period_text,
         "service_hours": _parse_period_hours(period_text),
@@ -661,6 +742,7 @@ def fetch_order_basic(keyword: str, session: requests.Session, ui_logger=None, b
 
     resp = session.get(f"{BASE_URL}/purchase", params=params, timeout=20)
     resp.raise_for_status()
+    _raise_if_login_page(resp)
     soup = BeautifulSoup(resp.text, "html.parser")
 
     row = soup.select_one("table tbody tr")
@@ -673,10 +755,19 @@ def fetch_order_basic(keyword: str, session: requests.Session, ui_logger=None, b
         log("⚠️ 查無資料")
         return None
     _fill_cleaner_count(result, session, log)
+    if not result.get("phone"):
+        result["phone"] = lookup_phone_by_member_keyword(result.get("member_keyword"), session, log)
+        if result["phone"]:
+            log(f"ℹ️ 訂單列表沒有手機，改由會員頁查到：{result['phone']}")
+        else:
+            log("⚠️ 此訂單查不到會員手機，試算前請手動輸入會員電話")
 
     log(f"✅ 查到訂單 {result['order_no']}，總金額 {result['total']}，"
         f"{result['cleaner_count']} 人，{result['period_text']}")
     return result
+
+
+PHONE_LOOKUP_MAX_PAGES = 30
 
 
 def _select_change_order_candidates(parsed: list, today: date = None) -> list:
@@ -690,9 +781,9 @@ def _select_change_order_candidates(parsed: list, today: date = None) -> list:
         p for p in parsed
         if p.get("is_paid") and p.get("service_date") and p["service_date"] < today
     ]
-    upcoming = sorted(upcoming, key=lambda p: (p["service_date"], p.get("order_no", "")))
     recent_done = sorted(recent_done, key=lambda p: (p["service_date"], p.get("order_no", "")), reverse=True)[:2]
-    return upcoming + recent_done
+    # 2026-11-06：整份清單依服務日期由近到遠（舊→新）排列，近 2 場已服務排最前面。
+    return sorted(upcoming + recent_done, key=lambda p: (p["service_date"], p.get("order_no", "")))
 
 
 def _select_upcoming_paid_orders(parsed: list, today: date = None) -> list:
@@ -710,21 +801,33 @@ def fetch_upcoming_paid_orders_by_phone(phone: str, session: requests.Session, u
 
     log(f"查詢電話：{phone}")
 
-    resp = session.get(f"{BASE_URL}/purchase", params={"phone": phone}, timeout=20)
-    resp.raise_for_status()
-    soup = BeautifulSoup(resp.text, "html.parser")
-
-    rows = soup.select("table tbody tr")
-    if not rows:
-        log("⚠️ 查無資料")
-        return []
-
-    parsed = []
-    for row in rows:
-        info = _parse_order_row(row)
-        if info:
+    # 2026-11-06：後台 /purchase 一頁只回一部分訂單，原本只讀第 1 頁，
+    # 訂單多的客人（例：一次建了一整季的儲值金單）會漏掉較近日期的單。
+    # 改成逐頁讀到沒有新訂單為止。
+    parsed, seen = [], set()
+    for page in range(1, PHONE_LOOKUP_MAX_PAGES + 1):
+        resp = session.get(f"{BASE_URL}/purchase", params={"phone": phone, "page": str(page)}, timeout=20)
+        resp.raise_for_status()
+        _raise_if_login_page(resp)
+        soup = BeautifulSoup(resp.text, "html.parser")
+        rows = soup.select("table tbody tr")
+        new_count = 0
+        for row in rows:
+            info = _parse_order_row(row)
+            if not info or info.get("order_no") in seen:
+                continue
+            seen.add(info.get("order_no"))
             info["phone"] = phone
             parsed.append(info)
+            new_count += 1
+        if not new_count:
+            break
+    else:
+        log(f"⚠️ 已讀到第 {PHONE_LOOKUP_MAX_PAGES} 頁上限，可能仍有更舊的訂單未列出")
+    if not parsed:
+        log("⚠️ 查無資料")
+        return []
+    log(f"共讀取 {len(parsed)} 筆訂單（{page} 頁）")
 
     result = _select_change_order_candidates(parsed)
     if not result:
@@ -852,7 +955,7 @@ def calc_change_fee(order: dict, service_date: date, change_person: int = None,
         if tier == "free":
             calc_note = (
                 f"{workday_note}，儲值金客：4個工作天以上，免收異動費 = $0；"
-                "若有平日/週末互轉，請另選互轉情境計算每人時差額"
+                "若有平日/週末互轉，請勾選「同時改平日／週末」計算每人時差額"
             )
         else:
             calc_note = (
@@ -871,7 +974,7 @@ def calc_change_fee(order: dict, service_date: date, change_person: int = None,
         if tier == "free":
             calc_note = (
                 f"{workday_note}，一般客：4個工作天以上，免收異動費 = $0；"
-                "若有平日/週末互轉，請另選互轉情境計算每人時差額"
+                "若有平日/週末互轉，請勾選「同時改平日／週末」計算每人時差額"
             )
         else:
             calc_note = (
@@ -894,6 +997,62 @@ def calc_change_fee(order: dict, service_date: date, change_person: int = None,
     }
 
 
+def cancel_fee_percent_regular(workdays: int) -> int:
+    """一般客取消服務（待退款）費率：服務前4個工作天以上 5%、2-3個工作天 30%、0-1個工作天 50%。"""
+    if workdays >= 4:
+        return 5
+    if workdays <= 1:
+        return 50
+    return 30
+
+
+def calc_cancel_fee(order: dict, service_date: date,
+                    today: Union[date, datetime] = None) -> dict:
+    """
+    取消服務（異動費＋待退款）：
+    - VIP：免收異動費，服務費全退。
+    - 一般客：依服務前工作天數收服務費取消異動費——4個工作天以上 5%、2-3個工作天 30%、
+      0-1個工作天 50%。
+    服務費基礎＝訂單總金額－車馬費（車馬費不列入比例計算）。
+    """
+    workdays = _count_workdays_before(service_date, today=today)
+    date_text = change_date_text(today)
+    timing = f"{date_text}：{_workday_note({'workdays': workdays})}"
+    service_amount = get_service_amount(order)
+    if pricing_tier(order) == "vip":
+        rate_percent, change_fee = 0, 0
+        calc_note = f"{timing}取消服務，VIP 免收異動費 = $0；退款${service_amount}"
+    else:
+        rate_percent = cancel_fee_percent_regular(workdays)
+        change_fee = round(service_amount * rate_percent / 100)
+        calc_note = (f"{timing}取消服務，一般客收 {rate_percent}% 取消異動費："
+                     f"服務費{service_amount} × {rate_percent}% = ${change_fee}；"
+                     f"退款${max(service_amount - change_fee, 0)}")
+    return {
+        "workdays": workdays,
+        "tier": "cancel_vip_free" if rate_percent == 0 else f"cancel_{rate_percent}_percent",
+        "change_fee": change_fee,
+        "billing_units": None,
+        "rate_amount": None,
+        "rate_percent": rate_percent,
+        "service_amount": service_amount,
+        "travel_fee": get_travel_fee(order),
+        "refund_amount": max(service_amount - change_fee, 0),
+        "calc_note": calc_note,
+        "change_date_text": date_text,
+    }
+
+
+def format_cancel_fee_j(fee_info: dict) -> str:
+    """取消服務（待退款）J 欄文案。"""
+    timing = f"{fee_info.get('change_date_text') or change_date_text()}：{_change_timing_label(fee_info)}取消"
+    fee = _format_money(fee_info.get("change_fee"))
+    refund = _format_money(fee_info.get("refund_amount"))
+    if not fee_info.get("rate_percent"):
+        return f"{timing}，VIP免收異動費，退款${refund}"
+    return f"{timing}，收{fee_info['rate_percent']}%取消異動費${fee}，退款${refund}"
+
+
 def calc_refund_amount(order: dict, change_fee: int) -> int:
     """應退款 = 服務費基礎（總金額 − 車馬費）− 異動費。車馬費不列入退款比例計算。"""
     return max(get_service_amount(order) - _money_int(change_fee), 0)
@@ -906,9 +1065,16 @@ def refresh_pricing_balance(order, session):
         return
     phone = order.get('phone', '')
     if not phone:
-        raise ValueError('此訂單查無會員電話，請改用電話查詢後試算')
+        raise ValueError(f"{order.get('order_no', '此訂單')} 查無會員電話，請在上方「會員電話」欄手動輸入後再試算")
+    order['pricing_balance'] = str(fetch_member_balance(phone, session))
+
+
+def fetch_member_balance(phone, session):
+    """後台 get_member 查會員儲值金（含購物金）餘額。"""
+    from service_pricing import account_balance
     response = session.get(f'{BASE_URL}/booking/single', timeout=20)
     response.raise_for_status()
+    _raise_if_login_page(response)
     token_tag = BeautifulSoup(response.text, 'html.parser').select_one('input[name="_token"]')
     if not token_tag:
         raise ValueError('會員餘額查詢登入失效，請重新登入')
@@ -916,10 +1082,11 @@ def refresh_pricing_balance(order, session):
         '_token': token_tag.get('value', ''), 'phone': phone, 'clean_type_id': '1',
     }, timeout=20)
     response.raise_for_status()
+    _raise_if_login_page(response)
     payload = response.json()
     if payload.get('return_code') != '0000':
         raise ValueError('會員餘額查詢失敗')
-    order['pricing_balance'] = str(account_balance(payload))
+    return account_balance(payload)
 
 
 def pricing_tier(order):
@@ -994,7 +1161,10 @@ def build_refund_row(order: dict, change_fee_info: dict, service_note: str,
     """退服務 → 異動服務退款（待退款），餘額退還"""
     refund_amount = calc_refund_amount(order, change_fee_info["change_fee"])
     i_value = _format_service_datetime(service_date, order.get("period_text", ""))
-    j_value = _format_change_fee_j(order, change_fee_info)
+    if str(change_fee_info.get("tier", "")).startswith("cancel_"):
+        j_value = format_cancel_fee_j(change_fee_info)
+    else:
+        j_value = _format_change_fee_j(order, change_fee_info)
     return {
         "A": "清潔", "B": _pending_status_for_order(order, "refund"), "C": TYPE_REFUND,
         "D": order.get("line_url", ""),
@@ -1197,6 +1367,33 @@ def build_manual_refund_row(order: dict, amount, refund_type_label: str, service
         "_calc_note": f"{refund_type_label}（人工輸入金額）= ${amount}",
     }
 
+def _is_atm_pending_refund(row: dict) -> bool:
+    """待退款且退款方式（R 欄）為 ATM／藍新ATM → 同步 ATM 工作表（負數）。VIP 待返儲值金不算。"""
+    return row.get("B") == STATUS_PENDING_REFUND and "ATM" in str(row.get("R", "")).upper()
+
+
+def _is_atm_pending_charge(row: dict) -> bool:
+    """待收款且付款方式（R 欄）是 ATM／藍新ATM → 同步 ATM 工作表（正數）。
+    R 欄留空＝未指定付款方式，維持舊行為照常同步；明確寫信用卡等非 ATM 則不同步。
+    VIP 待扣儲值金不算。"""
+    if row.get("B") != STATUS_PENDING_CHARGE:
+        return False
+    payway = str(row.get("R", "") or "").strip()
+    return not payway or "ATM" in payway.upper()
+
+
+def _should_sync_atm(row: dict) -> bool:
+    """清潔異動付款方式（收款）或退款方式（退款）是 ATM → 要新增至 ATM 工作表。"""
+    return _is_atm_pending_refund(row) or _is_atm_pending_charge(row)
+
+
+def _atm_amount(value) -> int:
+    try:
+        return int(round(float(str(value or 0).replace(",", "").replace("$", ""))))
+    except ValueError:
+        return 0
+
+
 def append_rows_to_sheet(region: str, rows: list, ui_logger=None):
     """
     把試算好的列（list of dict，欄位用 A/B/C/...）寫入清潔異動工作表最後一列之後。
@@ -1240,7 +1437,7 @@ def append_rows_to_sheet(region: str, rows: list, ui_logger=None):
             ws.update_acell(f"AD{target_row}", datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y-%m-%d %H:%M:%S"))
             ws.update_acell(f"AE{target_row}", "建立異動")
             written += 1
-            if row.get("B") == STATUS_PENDING_CHARGE:
+            if _should_sync_atm(row):
                 written_pending_charges.append(row)
             log(f"✅ 已寫入第 {target_row} 列：{row.get('G', '')}")
         except Exception as e:
@@ -1258,11 +1455,16 @@ def append_rows_to_sheet(region: str, rows: list, ui_logger=None):
                     f"{service_date_match.group(1)}.{int(service_date_match.group(2)):02d}"
                     if service_date_match else ""
                 )
+                is_refund = _is_atm_pending_refund(row)
                 atm_rows.append({
                     "year_month": year_month,
                     "order_no": row.get("G", ""),
                     "name": row.get("H", ""),
-                    "amount": row.get("N", 0),
+                    # ATM 待退款：金額＝S 欄退款金額，以負數寫入
+                    "amount": -abs(_atm_amount(row.get("S"))) if is_refund else row.get("N", 0),
+                    "kind": "refund" if is_refund else "charge",
+                    # 異動內容（C 類型＋J 說明）決定 ATM N/O：加時／工具組
+                    "change_text": f"{row.get('C', '')} {row.get('J', '')}",
                 })
             atm_result = atm.append_change_order_charges(
                 region=region,
@@ -1728,11 +1930,48 @@ def get_pending_rows(region: str, row_spec: str = None, ui_logger=None):
             "k_note": _sheet_cell(row, "K"),
             "refund_invoice_type": _sheet_cell(row, "Y") if kind == "refund" else "",
             "amount": amount,
+            "flow_missing": missing_payment_flow(status, row),  # v3.10：回填前就警示
             "raw": row,
         })
 
     log(f"掃描到 {len(pending)} 筆待回填資料" + (f"（指定列號：{row_spec}）" if row_spec else ""))
+    flow_missing = [p for p in pending if p["flow_missing"]]
+    if flow_missing:
+        log(f"⚠️ {len(flow_missing)} 筆 R 欄付款方式空白（加收／退款金流不得空白），補 R 欄前不會回寫："
+            + "、".join(f"第{p['sheet_row']}列 {p['order_no']}" for p in flow_missing))
     return pending
+
+
+# v3.10（2026-11-30 Jenny）：加收金流／退款金流不得空白；扣／回／返儲值金的金流就是「儲值金」
+STATUS_STORED_VALUE_FLOW = {"待扣儲值金", "已扣儲值金", "待回儲值金", "待返儲值金", "已返儲值金"}
+
+
+def payment_flow_for(status: str, raw: list) -> str:
+    """回寫後台的加收金流／退款金流：儲值金類固定「儲值金」，其他取 R 欄（ATM 類統一寫 ATM）。"""
+    if status in STATUS_STORED_VALUE_FLOW:
+        return "儲值金"
+    if status in STATUS_PENDING_REFUND_ALIASES or status in STATUS_DONE_REFUND_ALIASES:
+        return _sheet_refund_payway(raw)
+    return str(_sheet_cell(raw, "R") or "").strip()
+
+
+def missing_payment_flow(status: str, raw: list) -> str:
+    """回寫成加收／退款狀態卻沒有金流 → 回傳提示文字；不需要或有值回傳空字串。"""
+    if payment_flow_for(status, raw):
+        return ""
+    if status in STATUS_PENDING_CHARGE_ALIASES or status in STATUS_DONE_CHARGE_ALIASES:
+        return "R 欄付款方式空白：加收金流不得空白，請先補 R 欄"
+    if status in STATUS_PENDING_REFUND_ALIASES or status in STATUS_DONE_REFUND_ALIASES:
+        return "R 欄付款方式空白：退款金流不得空白，請先補 R 欄"
+    return ""
+
+
+def _set_flow_field(form_data: dict, controls: dict, names: list, value, label: str, **kwargs) -> None:
+    """金流欄位一定要寫進表單；值空白或找不到後台欄位就停，不送出。"""
+    if not str(value or "").strip():
+        raise RuntimeError(f"{label}空白，未回寫")
+    if not _set_field(form_data, controls, names, value, **kwargs):
+        raise RuntimeError(f"找不到後台「{label}」欄位，未回寫")
 
 
 def apply_sheet_row_to_form(form_data: dict, controls: dict, item: dict,
@@ -1760,14 +1999,18 @@ def apply_sheet_row_to_form(form_data: dict, controls: dict, item: dict,
                            keywords=["財務備註"], ui_logger=ui_logger)
         return
 
+    flow_error = missing_payment_flow(status, raw)
+    if flow_error:
+        raise RuntimeError(f"{flow_error}，未回寫")
+
     if status in STATUS_PENDING_CHARGE_ALIASES:
         _set_radio_value(form_data, controls, "isCharge", "1", ui_logger=ui_logger)
         _set_progress_done(form_data, controls, ui_logger=ui_logger)
         _set_field(form_data, controls, FIELD_CHARGE_DATE, charge_date,
                    keywords=["加收日期", "收款日期", "收款時間"], fallback_name="chargeDate", ui_logger=ui_logger)
-        charge_payment = "儲值金" if status == "待扣儲值金" else _sheet_cell(raw, "R")
-        _set_field(form_data, controls, FIELD_CHARGE_PAYMENT, charge_payment,
-                   keywords=["加收金流", "收款方式", "收款金流"], fallback_name="chargePayment", ui_logger=ui_logger)
+        charge_payment = payment_flow_for(status, raw)
+        _set_flow_field(form_data, controls, FIELD_CHARGE_PAYMENT, charge_payment, "加收金流",
+                        keywords=["加收金流", "收款方式", "收款金流"], fallback_name="chargePayment", ui_logger=ui_logger)
         _set_field(form_data, controls, FIELD_CHARGE_AMOUNT, _sheet_cell(raw, "N"),
                    keywords=["加收金額", "收款金額"], fallback_name="chargeAmount", ui_logger=ui_logger)
         _set_field(form_data, controls, FIELD_CHARGE_INVOICE, charge_invoice,
@@ -1792,9 +2035,9 @@ def apply_sheet_row_to_form(form_data: dict, controls: dict, item: dict,
                    keywords=["退款金額"], fallback_name="refundAmount", ui_logger=ui_logger)
         _set_field(form_data, controls, FIELD_REFUND_NUMBER, _sheet_cell(raw, "AB"),
                    keywords=["折讓單號碼", "退款編號"], fallback_name="refundNumber", ui_logger=ui_logger)
-        refund_flow = "儲值金" if status == "待返儲值金" else _sheet_refund_payway(raw)
-        _set_field(form_data, controls, FIELD_REFUND_FLOW, refund_flow,
-                   keywords=["退款金流"], ui_logger=ui_logger)
+        refund_flow = payment_flow_for(status, raw)
+        _set_flow_field(form_data, controls, FIELD_REFUND_FLOW, refund_flow, "退款金流",
+                        keywords=["退款金流"], ui_logger=ui_logger)
         refund_note = _build_refund_note(backend_note, refund_date)
         _set_field(form_data, controls, FIELD_REFUND_NOTE, refund_note,
                    keywords=["待退備註", "退款備註"], fallback_name="refundNote", ui_logger=ui_logger)
@@ -1809,9 +2052,9 @@ def apply_sheet_row_to_form(form_data: dict, controls: dict, item: dict,
         _set_progress_done(form_data, controls, ui_logger=ui_logger)
         _set_field(form_data, controls, FIELD_CHARGE_DATE, charge_date,
                    keywords=["加收日期", "收款日期", "收款時間"], fallback_name="chargeDate", ui_logger=ui_logger)
-        charge_payment = "儲值金" if status == "已扣儲值金" else _sheet_cell(raw, "R")
-        _set_field(form_data, controls, FIELD_CHARGE_PAYMENT, charge_payment,
-                   keywords=["加收金流", "收款方式", "收款金流"], fallback_name="chargePayment", ui_logger=ui_logger)
+        charge_payment = payment_flow_for(status, raw)
+        _set_flow_field(form_data, controls, FIELD_CHARGE_PAYMENT, charge_payment, "加收金流",
+                        keywords=["加收金流", "收款方式", "收款金流"], fallback_name="chargePayment", ui_logger=ui_logger)
         _set_field(form_data, controls, FIELD_CHARGE_AMOUNT, _sheet_cell(raw, "N"),
                    keywords=["加收金額", "收款金額"], fallback_name="chargeAmount", ui_logger=ui_logger)
         _set_field(form_data, controls, FIELD_CHARGE_INVOICE, charge_invoice,
@@ -1852,9 +2095,9 @@ def apply_sheet_row_to_form(form_data: dict, controls: dict, item: dict,
                    keywords=["退款金額"], fallback_name="refundAmount", ui_logger=ui_logger)
         _set_field(form_data, controls, FIELD_REFUND_NUMBER, _sheet_cell(raw, "AB"),
                    keywords=["折讓單號碼", "退款編號"], fallback_name="refundNumber", ui_logger=ui_logger)
-        refund_flow = "儲值金" if status == "已返儲值金" else _sheet_refund_payway(raw)
-        _set_field(form_data, controls, FIELD_REFUND_FLOW, refund_flow,
-                   keywords=["退款金流"], ui_logger=ui_logger)
+        refund_flow = payment_flow_for(status, raw)
+        _set_flow_field(form_data, controls, FIELD_REFUND_FLOW, refund_flow, "退款金流",
+                        keywords=["退款金流"], ui_logger=ui_logger)
         refund_note = _build_refund_note(backend_note, refund_date)
         _set_field(form_data, controls, FIELD_REFUND_NOTE, refund_note,
                    keywords=["待退備註", "退款備註"], fallback_name="refundNote", ui_logger=ui_logger)

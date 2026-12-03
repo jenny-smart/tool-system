@@ -3,6 +3,44 @@
 # 說明：整併進 tool-system，包成 render_memo_system() 供
 #       pages/訂單系統.py 呼叫。
 # 更新記錄：
+# 2026-12-01
+# - get_session 沿用舊連線前先確認後台仍登入；工作階段過期就自動重新登入，
+#   避免服務異動查訂單一直顯示「查無資料」。
+# 2026-11-30
+# - 服務異動階段 B：R 欄付款方式空白（加收／退款金流不得空白）的列掃描後先列出警示、不可勾選；
+#   扣／回／返儲值金自動寫「儲值金」。
+# 2026-11-20
+# - 新增獨立功能「📊 檸檬人統計」：掃描班表，統計每日上午／下午／全天非檸檬保留單訂單裡的
+#   檸檬人數（未配班名單、檸檬保留單不算），產生「檸檬人待換專員進度」文字可直接複製；
+#   可依月份（複選）或依日期區間統計。
+# - ATM ②配對依據說明加「金額 + M 欄付款時間」（±5 分鐘 → 已配對；只有日期 → 需確認）。
+# 2026-11-12
+# - 服務異動新增「階段 C：自後台補齊＋同步 ATM 工作表」（memo_system/change_order_fill.py）：
+#   清潔異動缺的資料（ATM 退款 P／Q 除外）自檸檬後台補空白格，ATM 待退款／待收款同步 ATM 工作表；
+#   先按「預覽」只列出不寫入，確認後再按「執行」。
+# 2026-11-12
+# - ①②③列表加「LINE」欄（客戶 LINE 聊天連結）。
+# 2026-11-10
+# - 新增③「已處理但客服備註需註記」：同條件內已處理、客服備註本來就有內容的訂單，標示 VIP
+#   但非儲值金付款或 **N- 已非首次服務，可勾選批次執行（保留原備註＋註記）。
+# - 查詢結果統計下方顯示「客服備註檢查」：原本有客服備註幾筆、標示 VIP 非儲值金幾筆、
+#   **N- 已非首次服務幾筆；②列表也加「異動」欄，新客的 VIP 非儲值金也看得到。
+# - 用途說明補上【服務異動】註記規則（VIP 非儲值金、**N- 已非首次服務）。
+# - ①②列表的「電話」改為連結，點了直接開後台訂單管理的電話搜尋結果頁。
+# - ①列表「異動」欄移到最前面（選取之後），列出異動類別（項目／時間／付款／N→O）。
+# - 訂單本來就有客服備註時改為保留原備註＋註記（狀態欄顯示「保留原備註」）。
+# - ①列表新增「服務項目／服務時間（前次→本次）」「異動」欄；服務項目或時數不同
+#   時備註最前面會自動加【服務異動】段落。前次備註空白的列也會預填異動段落，
+#   執行時以畫面上的備註為準。
+# - 訂單客服備註（By 電話／By 搜尋條件）：拿掉上方「🚀 執行勾選項目」，
+#   改在①、②列表下方各放一顆批次執行按鈕，只執行該區勾選的訂單。
+# 2026-11-09
+# - 查訂單備註預覽分成兩部份：①同電話＋同地址之前有訂單 → 自動複製最近一次
+#   已服務日期的客服備註；②之前無相同訂單 → 只列出訂單號碼／姓名／電話／
+#   地址／付款狀態（不勾選、不寫入）。
+# - 預覽改為列表（st.data_editor）：勾選＋可直接編輯客服備註，確認後再執行；
+#   另有「單筆執行」可選一筆、用多行文字框編輯備註後只執行該筆。
+#   有相同訂單但無可複製備註、或無相同訂單的訂單，填入備註後也可勾選執行。
 # 2026-09-08
 # - 服務異動的預設日期與加減時判斷改用台灣時區日期。
 # 2026-07-15（二）
@@ -25,6 +63,7 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
     # -*- coding: utf-8 -*-
     import streamlit as st
     import re
+    from urllib.parse import urlencode
     import importlib
     from datetime import date, timedelta
     from . import memo
@@ -34,6 +73,9 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
     from . import payment_match
     payment_match = importlib.reload(payment_match)
     from . import change_order
+    from . import change_order_fill
+    from . import invoice_change
+    from shared import calendar_phone_search
 
     def default_region_from_email(email_value):
         text = str(email_value or "").strip().lower()
@@ -269,14 +311,14 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
 
     DEFAULT_STATE = {
         "logs": [], "result": None, "is_running": False,
-        "is_logged_in": False, "preview_rows": [], "last_mode": "",
+        "is_logged_in": False, "preview_rows": [], "last_mode": "", "memo_query_ver": 0,
         "login_identity": "", "sheet_summary": None,
         "shift_import_rows": [], "shift_dry_run_result": None,
         "lemon_candidate": None, "lemon_assign_result": None,
         "atm_result": None, "atm_match_result": None,
         "atm_list_rows": None, "atm_list_paste_result": None,
         "clear_person_result": None,
-        "lemon_scan_entries": None, "lemon_clear_results": None,
+        "lemon_scan_entries": None, "lemon_clear_results": None, "lemon_count_result": None,
         "co_calc_rows": [], "co_pending_rows": [],
         "co_phone_orders": [], "co_selected_order_no": "",
         "co_selected_order_detail": None,
@@ -341,6 +383,18 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
             c2.metric("成功", r["success"])
             c3.metric("失敗", r["failed"])
             c4.metric("略過", r["skipped"])
+            review = r.get("review") or []
+            if review:
+                # 需確認／疑似拆單／非訂單收入／未配對／清潔異動未回填……直接列在畫面
+                st.markdown(f'<div class="warn-strip"><b>🔎 需人工處理 {len(review)} 列</b></div>', unsafe_allow_html=True)
+                kinds = {}
+                for item in review:
+                    kinds[item["類型"]] = kinds.get(item["類型"], 0) + 1
+                st.caption("　".join(f"{k} {v}" for k, v in kinds.items()))
+                st.dataframe(review, use_container_width=True, hide_index=True)
+            done = [x for x in (r.get("change_order_collected") or []) if "已回填" in x and "另有" not in x]
+            if done:
+                st.success("✅ 已回填清潔異動收款時間：" + "；".join(done))
             if r["errors"]:
                 with st.expander(f"⚠️ 錯誤明細（{len(r['errors'])} 筆）", expanded=True):
                     for i, err in enumerate(r["errors"], 1):
@@ -395,6 +449,13 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
             clear_pick_states()
             st.session_state.last_mode = current_mode
 
+    def _session_still_logged_in(session):
+        try:
+            resp = session.get(memo.PURCHASE_URL, timeout=20, allow_redirects=True)
+        except Exception:
+            return False
+        return resp.status_code == 200 and "/login" not in str(resp.url or "").lower()
+
     def get_session(ui_logger=None):
         desired_email = str(email or "").strip()
         desired_env = str(env_option or "prod").strip()
@@ -404,7 +465,13 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
             st.session_state.auth_session = None
             st.session_state.is_logged_in = False
         if st.session_state.auth_session is not None:
-            return st.session_state.auth_session
+            if _session_still_logged_in(st.session_state.auth_session):
+                return st.session_state.auth_session
+            # 後台工作階段過期：舊連線查詢會被導回登入頁，看起來像「查無資料」。自動重新登入。
+            if ui_logger:
+                ui_logger("ℹ️ 後台登入已失效，自動重新登入")
+            st.session_state.auth_session = None
+            st.session_state.is_logged_in = False
         if not st.session_state.get("credentials_ready"):
             raise RuntimeError("請先在「登入」區塊輸入帳號密碼")
         session = memo.login(ui_logger=ui_logger)
@@ -420,128 +487,185 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
     # ============================================================
 
     def render_preview_blocks(rows):
-        step("4", "查詢結果預覽")
+        """
+        列表預覽：勾選＋可編輯客服備註。
+        回傳 (run_ids, notices, run_label)：
+          run_ids 這次按鈕要執行的訂單（①／②批次或單筆）；notices 每筆畫面上的客服備註；
+          run_label 給 LOG 用的執行名稱。沒按任何執行按鈕時 run_ids 為空。
+        """
+        step("4", "查詢結果列表")
         if not rows:
             st.info("查無資料")
-            return []
+            return [], {}, ""
 
-        can_rows = [r for r in rows if r.get("can_autofill")]
-        no_rows  = [r for r in rows if not r.get("can_autofill")]
+        ver = st.session_state.get("memo_query_ver", 0)
+        processed_rows = [r for r in rows if r.get("section") == "processed"]
+        pending_rows = [r for r in rows if r.get("section") != "processed"]
+        history_rows = [r for r in pending_rows if r.get("has_history", not r.get("is_new_order"))]
+        new_rows     = [r for r in pending_rows if not r.get("has_history", not r.get("is_new_order"))]
+        can_rows     = [r for r in history_rows if r.get("can_autofill")]
 
-        m1, m2, m3 = st.columns(3)
-        m1.metric("查詢總筆數", len(rows))
-        m2.metric("可自動回填", len(can_rows))
-        m3.metric("無可參照來源", len(no_rows))
+        m1, m2, m3, m4, m5 = st.columns(5)
+        m1.metric("未處理筆數", len(pending_rows))
+        m2.metric("① 有相同訂單", len(history_rows))
+        m3.metric("　可自動複製", len(can_rows))
+        m4.metric("② 無相同訂單", len(new_rows))
+        m5.metric("③ 已處理需註記", len(processed_rows))
 
-        st.markdown(
-            '<div class="info-strip">'
-            '<b>預覽說明</b><ul>'
-            '<li>目前訂單：要回填備註的目標訂單</li>'
-            '<li>來源訂單：最近一筆可參照的歷史訂單</li>'
-            '<li>新成單：沒有歷史來源時，會帶入預設提醒文字</li>'
-            '</ul></div>',
-            unsafe_allow_html=True
+        def _has(r, key):
+            return key in str(r.get("service_change", "") or "")
+
+        own_rows = [r for r in rows if r.get("own_notice")]
+        vip_rows = [r for r in rows if _has(r, "付款方式：")]
+        n_rows = [r for r in rows if _has(r, "新客標記：")]
+        n_first = [r for r in new_rows if memo.N_TAG_RE.search(str(r.get("own_notice", "") or ""))]
+
+        def _ids(items):
+            return "、".join(str(r.get("order_id", "")) for r in items) if items else "無"
+
+        st.info(
+            f"**客服備註檢查**　未處理訂單原本有客服備註 {len([r for r in own_rows if r.get('section') != 'processed'])} 筆；"
+            f"另檢查同條件已處理、客服備註本來就有內容的訂單（服務日期 ≥ 今天），需註記 {len(processed_rows)} 筆（列在③）\n\n"
+            f"- 標示 VIP 但非儲值金付款：{len(vip_rows)} 筆（{_ids(vip_rows)}）\n"
+            f"- \\*\\*N- 已非首次服務（改 \\*\\*O-）：{len(n_rows)} 筆（{_ids(n_rows)}）\n"
+            + (f"- 新客首次服務的 \\*\\*N-（不需改）：{len(n_first)} 筆（{_ids(n_first)}）" if n_first else "")
         )
 
+        notices = {}
         selected_ids = []
 
-        def render_section(title, items, section_key, default_checked):
+        def phone_search_url(phone):
+            """後台訂單管理用電話搜尋的結果頁（依目前環境）。"""
+            digits = re.sub(r"\D", "", str(phone or ""))
+            if not digits:
+                return ""
+            params = memo.blank_list_params()
+            params["phone"] = digits
+            return f"{memo.PURCHASE_URL}?{urlencode(params)}"
+
+        def _status_text(r):
+            has_hist = r.get("has_history", not r.get("is_new_order"))
+            if r.get("own_notice"):
+                return "保留原備註＋註記" if r.get("service_change") else "保留原備註"
+            if r.get("can_autofill"):
+                return "複製最近已服務備註"
+            if has_hist:
+                return "前次備註空白，請填寫"
+            return "新客，請填寫"
+
+        def _editor(title, items, key, show_source):
             st.markdown(f"### {title}")
             if not items:
                 st.caption("沒有資料")
-                return
+                return []
+            section_selected = []
+            data = []
+            for r in items:
+                row = {"選取": bool(r.get("can_autofill"))}
+                change = str(r.get("service_change", "") or "")  # ①②都顯示異動
+                kinds = [label for key, label in (("服務項目：", "項目"), ("服務時間：", "時間"), ("付款方式：", "付款"), ("新客標記：", "N→O")) if key in change]
+                row["異動"] = ("⚠️ " + "／".join(kinds)) if kinds else ""
+                row.update({
+                    "訂單號碼": r.get("order_id", ""),
+                    "客戶": r.get("customer_name", ""),
+                    "LINE": r.get("line_url", ""),
+                    "電話": phone_search_url(r.get("phone", "")),
+                    "地址": r.get("address", ""),
+                    "服務日期": r.get("service_date", ""),
+                    "付款狀態": r.get("purchase_status_name", ""),
+                })
+                if show_source:
+                    ref_no = r.get("source_order_id") or r.get("latest_same_order_id", "")
+                    ref_dt = r.get("source_service_date") or r.get("latest_same_order_date", "")
+                    row["參照訂單"] = f"{ref_no} {ref_dt}".strip()
+                    row["服務項目（前次→本次）"] = f"{r.get('source_service_items_text', '') or '-'} → {r.get('service_items_text', '') or '-'}"
+                    row["服務時間（前次→本次）"] = f"{r.get('source_service_time_text', '') or '-'} → {r.get('service_time_text', '') or '-'}"
+                row["狀態"] = _status_text(r)
+                row["客服備註（將寫入）"] = str(r.get("source_notice_preview", "") or "")
+                data.append(row)
 
-            c1, c2, c3 = st.columns([1, 1, 4])
+            disabled = [c for c in data[0].keys() if c not in ("選取", "客服備註（將寫入）")]
+            edited = st.data_editor(
+                data,
+                key=f"{key}_{ver}",
+                hide_index=True,
+                use_container_width=True,
+                disabled=disabled,
+                column_config={
+                    "選取": st.column_config.CheckboxColumn("選取", width="small"),
+                    "電話": st.column_config.LinkColumn("電話", display_text=r"phone=(\d+)"),
+                    "LINE": st.column_config.LinkColumn("LINE", display_text="LINE"),
+                    "客服備註（將寫入）": st.column_config.TextColumn("客服備註（將寫入）", width="large"),
+                },
+            )
+            records = edited.to_dict("records") if hasattr(edited, "to_dict") else list(edited)
+            for rec in records:
+                oid = str(rec.get("訂單號碼", "")).strip()
+                if not oid:
+                    continue
+                notices[oid] = str(rec.get("客服備註（將寫入）") or "")
+                if rec.get("選取"):
+                    selected_ids.append(oid)
+                    section_selected.append(oid)
+            return section_selected
+
+        def _batch_button(label, section_ids, key):
+            blank = [o for o in section_ids if not notices.get(o, "").strip()]
+            c1, c2 = st.columns([3, 2])
             with c1:
-                if st.button("本區全選", key=f"sel_{section_key}", use_container_width=True):
-                    for row in items:
-                        oid = str(row.get("order_id", "")).strip()
-                        if oid:
-                            st.session_state[f"pick_{oid}"] = True
-            with c2:
-                if st.button("本區全不選", key=f"unsel_{section_key}", use_container_width=True):
-                    for row in items:
-                        oid = str(row.get("order_id", "")).strip()
-                        if oid:
-                            st.session_state[f"pick_{oid}"] = False
-            with c3:
-                st.caption(f"本區共 {len(items)} 筆")
-
-            for row in items:
-                order_id = str(row.get("order_id", "")).strip()
-                checked = st.checkbox(
-                    f"選取 {order_id}",
-                    key=f"pick_{order_id}",
-                    value=st.session_state.get(f"pick_{order_id}", default_checked),
-                    label_visibility="collapsed"
+                clicked = st.button(
+                    f"🚀 {label}（勾選 {len(section_ids)} 筆）",
+                    key=f"{key}_{ver}",
+                    use_container_width=True,
+                    disabled=not (st.session_state.credentials_ready and section_ids),
                 )
+            with c2:
+                st.caption(f"備註空白不會執行：{len(blank)} 筆" if blank else "勾選的訂單都有客服備註")
+            return clicked
 
-                card_cls = "preview-card preview-ok" if row.get("can_autofill") else "preview-card preview-ng"
-                target_name          = row.get("customer_name", "")
-                phone                = row.get("phone", "")
-                address              = row.get("address", "")
-                service_date         = row.get("service_date", "")
-                purchase_status_name = row.get("purchase_status_name", "")
-                source_order_id      = row.get("source_order_id", "")
-                source_service_date  = row.get("source_service_date", "")
-                source_purchase_status_name = row.get("source_purchase_status_name", "")
-                source_status_name   = row.get("source_status_name", "")
-                source_notice_preview = row.get("source_notice_preview", "")
-                is_new_order         = row.get("is_new_order", False)
-                can_autofill         = row.get("can_autofill", False)
+        run_ids, run_label = [], ""
 
-                if is_new_order:
-                    source_notice_display_html = "（請於下方欄位編輯要寫入後台的提醒文字）"
-                    suggestion_text = "新成單，將帶入下方可編輯的提醒文字"
-                elif can_autofill:
-                    source_notice_display_html = source_notice_preview.replace("\n", "<br>") if source_notice_preview else ""
-                    suggestion_text = "建議執行"
-                else:
-                    source_notice_display_html = source_notice_preview.replace("\n", "<br>") if source_notice_preview else ""
-                    suggestion_text = "無可參照來源，請人工確認"
+        hist_sel = _editor("① 之前有相同訂單（電話＋地址）", history_rows, "memo_ed_history", True)
+        if history_rows:
+            st.caption("自動帶入離現在最近一次已服務日期（≤ 今天）的客服備註；前次備註空白的，參照訂單欄列出最近一筆同電話＋同地址訂單，請自行填寫後勾選。")
+            if _batch_button("批次執行①", hist_sel, "memo_run_history"):
+                run_ids, run_label = list(hist_sel), "批次執行①"
 
-                st.markdown(f"""
-                <div class="{card_cls}">
-                    <div class="preview-title">目前訂單：{order_id}</div>
-                    <div class="preview-sub">
-                        <b>客戶 / 電話：</b>{target_name} / {phone}<br>
-                        <b>地址：</b>{address}<br>
-                        <b>目前服務日期：</b>{service_date}　
-                        <b>目前付款狀態：</b>{purchase_status_name or "-"}
-                    </div>
-                    <hr style="margin:10px 0;">
-                    <div class="preview-sub">
-                        <b>來源訂單：</b>{source_order_id or "無"}<br>
-                        <b>來源服務日期：</b>{source_service_date or "-"}　
-                        <b>來源付款狀態：</b>{source_purchase_status_name or "-"}　
-                        <b>來源服務狀態：</b>{source_status_name or "-"}<br>
-                        <b>來源備註：</b>{source_notice_display_html or "無"}
-                    </div>
-                    <div class="preview-sub" style="margin-top:8px;">
-                        <b>建議：</b>{suggestion_text}
-                    </div>
-                </div>
-                """, unsafe_allow_html=True)
+        new_sel = _editor("② 之前無相同訂單（電話＋地址）", new_rows, "memo_ed_new", False)
+        if new_rows:
+            st.caption("新客預設不勾選；需要寫入時請填寫客服備註後勾選。")
+            if _batch_button("批次執行②", new_sel, "memo_run_new"):
+                run_ids, run_label = list(new_sel), "批次執行②"
 
-                if is_new_order:
-                    st.text_area(
-                        f"✏️ 新成單提醒文字（{order_id}，可自行編輯，將寫入後台備註）",
-                        value=st.session_state.get(f"new_notice_{order_id}", memo.DEFAULT_NEW_ORDER_NOTICE),
-                        key=f"new_notice_{order_id}",
-                        height=130,
-                    )
+        proc_sel = _editor("③ 已處理，但客服備註需註記（VIP 非儲值金／\\*\\*N- 已非首次）", processed_rows, "memo_ed_processed", True)
+        if processed_rows:
+            st.caption("同查詢條件內已處理、服務日期 ≥ 今天、客服備註本來就有內容的訂單。執行時保留原備註，最上方加【服務異動】，已非首次服務的 **N- 改 **O-。")
+            if _batch_button("批次執行③", proc_sel, "memo_run_processed"):
+                run_ids, run_label = list(proc_sel), "批次執行③"
 
-                if checked and order_id:
-                    selected_ids.append(order_id)
+        # 單筆執行：多行編輯備註後只執行這一筆
+        st.markdown("### 單筆執行")
+        row_map = {str(r.get("order_id", "")): r for r in rows if r.get("order_id")}
+        single_oid = st.selectbox(
+            "選擇訂單",
+            list(row_map.keys()),
+            format_func=lambda o: f"{o}｜{row_map[o].get('customer_name', '')}｜{row_map[o].get('address', '')}",
+            key=f"memo_single_pick_{ver}",
+        )
+        if single_oid:
+            single_note = st.text_area(
+                "客服備註（可多行編輯，只套用在這一筆）",
+                value=notices.get(single_oid, ""),
+                key=f"memo_single_note_{ver}_{single_oid}",
+                height=150,
+            )
+            if st.button("🚀 執行此筆", key=f"memo_single_run_{ver}", use_container_width=True,
+                         disabled=not st.session_state.credentials_ready):
+                notices[single_oid] = single_note
+                run_ids, run_label = [single_oid], "單筆執行"
 
-        render_section("可自動回填", can_rows, "can_autofill", True)
-        render_section("無可參照來源", no_rows, "no_source", False)
-
-        st.markdown("---")
-        step("5", "執行確認")
-        st.metric("目前勾選", len(selected_ids))
-        st.caption("執行後會把來源客服備註（或新成單固定提醒文字）寫入目標訂單，並把目標訂單服務狀態改為已處理。")
-        return selected_ids
+        st.caption("執行會把客服備註寫入訂單，並把服務狀態改為已處理；結果與 LOG 顯示在上方「執行 LOG」。")
+        return run_ids, notices, run_label
 
     # ============================================================
     # Hero
@@ -645,6 +769,7 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
             [
                 "📋 客服作業",
                 "📅 排班管理",
+                "📊 檸檬人統計",
                 "💰 財務對帳",
                 "💳 付款後5碼及星和診所比對",
                 "🔄 服務異動",
@@ -657,7 +782,7 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
     MAIN_SECTION_HELP = {
         "📋 客服作業": """
         <div class="info-strip"><b>用途</b><ul>
-        <li>舊客回購備註回填</li><li>新成單提醒建立</li><li>客服備忘錄整理</li>
+        <li>舊客回購：複製最近一次已服務的客服備註；訂單本來就有客服備註時保留原備註</li><li>自動註記【服務異動】：服務項目／時間不同、標示 VIP 但非儲值金付款、**N- 已非首次服務（改 **O-）</li><li>新客／前次備註空白：列表中直接填寫</li><li>可勾選批次執行或單筆執行</li>
         </ul><b>流程</b><ol>
         <li>選擇查詢方式</li><li>查詢並預覽</li><li>勾選訂單</li><li>執行回填</li>
         </ol></div>""",
@@ -665,6 +790,7 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
         <div class="info-strip"><b>可執行項目</b><ul>
         <li>排班匯入</li><li>檸檬人勾班</li><li>清空排班</li>
         </ul><b>下一步</b><ul><li>請選擇下方排班子功能</li></ul></div>""",
+        "📊 檸檬人統計": '<div class="info-strip"><b>只讀取、不修改後台</b><ul><li>統計今天起每日上午／下午／全天訂單裡的檸檬人（待換正式專員）</li><li>不算檸檬保留單、不算灰底未配班名單</li><li>同一客人當天多張單且客服備註有「檸檬人勿動」（合併訂單）也不算</li><li>上午＝12:30 前結束；下午＝12:00 後開始；其餘跨中午＝全天</li></ul></div>',
         "💰 財務對帳": """
         <div class="info-strip"><b>建議順序</b><ol>
         <li>待付款清單查詢</li><li>配對銀行明細</li><li>更新系統對帳</li>
@@ -767,11 +893,7 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
         elif mode == "By 電話":
             phone_text = st.text_area("電話號碼", placeholder="可輸入多支，以逗號或換行分隔，例：0912345678,0922345678")
             st.caption("會先找出「目標訂單」，再比對最近一筆可參照的來源訂單。")
-            c1, c2 = st.columns(2)
-            with c1:
-                search_btn = st.button("🔍 查詢列表", use_container_width=True, disabled=not st.session_state.credentials_ready)
-            with c2:
-                execute_btn = st.button("🚀 執行勾選項目", use_container_width=True, disabled=not st.session_state.credentials_ready)
+            search_btn = st.button("🔍 查詢列表", use_container_width=True, disabled=not st.session_state.credentials_ready)
 
         else:
             c1, c2 = st.columns(2)
@@ -785,11 +907,7 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
             with c4:
                 end_date = st.date_input("結束日期", value=None)
             st.caption("搜尋條件固定只撈服務狀態＝未處理的目標訂單，再比對最近的可參照來源。")
-            c5, c6 = st.columns(2)
-            with c5:
-                search_btn = st.button("🔍 查詢列表", use_container_width=True, disabled=not st.session_state.credentials_ready)
-            with c6:
-                execute_btn = st.button("🚀 執行勾選項目", use_container_width=True, disabled=not st.session_state.credentials_ready)
+            search_btn = st.button("🔍 查詢列表", use_container_width=True, disabled=not st.session_state.credentials_ready)
 
         global log_box, result_container
         with st.expander("執行 LOG", expanded=True):
@@ -833,6 +951,7 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
                             purchase_status_name=purchase_status_name, ui_logger=ui_log, session=session,
                         )
                 st.session_state.preview_rows = preview_rows or []
+                st.session_state.memo_query_ver = st.session_state.get("memo_query_ver", 0) + 1
                 ui_log(f"✅ 查詢完成，共 {len(st.session_state.preview_rows)} 筆")
                 st.rerun()
             except Exception as e:
@@ -841,9 +960,12 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
             finally:
                 st.session_state.is_running = False
 
+        run_ids, edited_notices, run_label = [], {}, ""
         if mode in ["By 電話", "By 搜尋條件"] and st.session_state.preview_rows:
             st.markdown("---")
-            render_preview_blocks(st.session_state.preview_rows)
+            run_ids, edited_notices, run_label = render_preview_blocks(st.session_state.preview_rows)
+        if run_ids:
+            execute_btn = True
 
         if execute_btn:
             try:
@@ -861,17 +983,27 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
                 else:
                     if not st.session_state.preview_rows:
                         raise RuntimeError("請先查詢列表")
+                    source_notice_map = {
+                        str(r.get("order_id", "")): str(r.get("source_notice_preview", "") or "").strip()
+                        for r in st.session_state.preview_rows
+                    }
+                    autofill_ids = {str(r.get("order_id", "")) for r in st.session_state.preview_rows if r.get("can_autofill")}
                     current_selected_ids = []
                     custom_notices = {}
-                    for row in st.session_state.preview_rows:
-                        oid = str(safe_get(row, "order_id", default="")).strip()
-                        if oid and st.session_state.get(f"pick_{oid}", False):
-                            current_selected_ids.append(oid)
-                            if row.get("is_new_order"):
-                                custom_notices[oid] = st.session_state.get(f"new_notice_{oid}", memo.DEFAULT_NEW_ORDER_NOTICE)
+                    skipped_blank = []
+                    for oid in run_ids:
+                        note = str(edited_notices.get(oid, "") or "").strip()
+                        if not note:
+                            skipped_blank.append(oid)
+                            continue
+                        current_selected_ids.append(oid)
+                        if note != source_notice_map.get(oid, "") or oid not in autofill_ids:
+                            custom_notices[oid] = note  # 畫面上改過／人工填寫／前次備註空白的預填內容
+                    if skipped_blank:
+                        ui_log(f"⚠️ 客服備註空白，略過：{'、'.join(skipped_blank)}")
                     if not current_selected_ids:
-                        raise RuntimeError("請先勾選要執行的資料")
-                    ui_log("===== 開始執行勾選項目 =====")
+                        raise RuntimeError("沒有可執行的訂單（請勾選，且客服備註不可空白）")
+                    ui_log(f"===== 開始{run_label or '執行'} =====")
                     ui_log(f"勾選筆數：{len(current_selected_ids)}")
                     with st.spinner("執行中，請稍候…"):
                         session = get_session(ui_logger=ui_log)
@@ -1089,7 +1221,7 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
 
     def render_payment_match_mode():
         step("3", "付款後5碼及星和診所比對（獨立功能）")
-        st.caption("固定付款方式 ATM；查詢結果寫入 K:S，不使用原 ATM 待付款清單。")
+        st.caption("固定付款方式 ATM。搜尋後直接按「依 J 欄補齊」：J 欄有訂單編號的列補 I、K:O；J 欄空白的收入列依金額＋備註配對。不必先貼上。")
         today = date.today()
         c1, c2, c3, c4 = st.columns(4)
         with c1: region = st.selectbox("地區", ["台北", "台中", "桃園", "新竹", "高雄"], key="payment_match_region")
@@ -1128,17 +1260,27 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
             st.metric("查到筆數", len(rows))
             if rows:
                 st.dataframe(rows, use_container_width=True, hide_index=True)
-                if st.button("📥 貼到 K:S 待比對區", type="primary", use_container_width=True, key="payment_match_paste"):
+                if st.button("（選用）📥 查詢結果另存到下方 K:S", use_container_width=True, key="payment_match_paste"):
                     try:
                         result = payment_match.paste_orders(region, rows, ui_logger=payment_log)
                         st.success(f"已從第 {result['start_row']} 列貼上 {result['pasted']} 筆。")
                     except Exception as exc:
                         st.error(f"貼上失敗：{exc}")
 
-        if st.button("🔗 比對銀行 B:H 與訂單 K:S", use_container_width=True, key="payment_match_run"):
+        if st.button("🔗 依 J 欄補齊 I、K:O＋配對 J 欄空白的收入", type="primary", use_container_width=True, key="payment_match_run"):
             try:
-                result = payment_match.match_bank_rows(region, ui_logger=payment_log)
-                st.success(f"完成：配對 {result['matched_orders']} 筆訂單；待人工確認 {result['review']} 列。")
+                result = payment_match.match_bank_rows(region, ui_logger=payment_log, rows=st.session_state.get("payment_match_rows") or [])
+                st.success(
+                    f"完成：① J 欄有訂單編號、已補齊 I、K:O：{result['updated_by_order']} 列；"
+                    f"② J 欄空白的收入列，新配對到訂單：{result['matched_orders']} 筆；"
+                    f"③ 配不到、待人工確認：{result['review']} 列（P 欄已標「待確認：原因」）。"
+                )
+                if result.get("review_rows"):
+                    st.dataframe(
+                        [{"列": r["row"], "金額": r["amount"], "備註": r["note"], "原因": r["reason"]}
+                         for r in result["review_rows"]],
+                        use_container_width=True, hide_index=True,
+                    )
             except Exception as exc:
                 st.error(f"比對失敗：{exc}")
 
@@ -1174,6 +1316,11 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
                     rows = atm.search_atm_unpaid_orders(session=session, date_until=date_until.strftime("%Y-%m-%d"), ui_logger=atm_list_ui_log)
                 st.session_state.atm_list_rows = rows
                 st.session_state.atm_list_status_check = status_check
+                if not rows:
+                    # 沒有可貼的訂單也照樣整理 ATM 分頁 G:O（不用另外按）
+                    nr = atm.normalize_atm_rows(region, ui_logger=atm_list_ui_log)
+                    st.session_state.atm_list_paste_result = {"pasted": 0, "skipped_duplicates": 0, "normalized": nr,
+                                                              "errors": [f"整理 G:O：{e}" for e in nr.get("errors") or []]}
                 atm_list_ui_log("===== 查詢完成 =====")
                 st.rerun()
             except Exception as e:
@@ -1191,7 +1338,7 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
             else:
                 st.metric("查到筆數", len(rows))
                 st.text("\n".join(f"{r['year_month']}　{r['order_no']}　{r['name']}　${r['net_amount']}" for r in rows))
-                st.markdown(f'<div class="warn-strip">⚠️ 確認貼上後，會把以上 {len(rows)} 筆資料寫入「{region}」ATM 對帳工作表的 I~L 欄。</div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="warn-strip">⚠️ 確認貼上後，會把以上 {len(rows)} 筆資料寫入「{region}」ATM 對帳工作表的 H~O 欄（LINE 連結、月份、訂單、姓名、金額、後5碼、清潔／服務費用）。</div>', unsafe_allow_html=True)
                 if st.button(f"🚀 貼上到「{region}」ATM 對帳工作表", type="primary", use_container_width=True):
                     try:
                         atm_list_ui_log(f"===== 開始貼上到「{region}」ATM 對帳工作表 =====")
@@ -1207,24 +1354,104 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
             st.markdown("---"); step("5", "貼上結果")
             pr = st.session_state.get("atm_list_paste_result")
             if pr.get("errors"): st.error("；".join(pr["errors"]))
-            else: st.success(f"✅ 已從第 {pr.get('start_row')} 列開始，貼上 {pr.get('pasted', 0)} 筆資料到 I~L 欄。")
+            if pr.get("pasted"):
+                st.success(f"✅ 已從第 {pr.get('start_row')} 列開始，貼上 {pr.get('pasted', 0)} 筆資料到 H~O 欄。")
+            else:
+                st.info(f"沒有新訂單可新增（略過 {pr.get('skipped_duplicates', 0)} 筆重複訂單）。")
+            nr = pr.get("normalized")
+            if nr:
+                st.success(f"✅ 已同步整理 ATM 分頁 {nr.get('rows', 0)} 列（範本第 {nr.get('template', 0)} 列）：N/O 補值 {nr.get('no_filled', 0)} 列、補下拉 {nr.get('dropdown_copied', 0)} 列、格式套用 {nr.get('format_copied', 0)} 列、G 補公式 {nr.get('g_filled', 0)} 格、I 欄改回文字月份 {nr.get('month_fixed', 0)} 格")
+
+    def _merge_match_reconcile_result(both):
+        """②＋③ 結果合併成一張結果卡：錯誤兩邊都列，成功／失敗以 ③ 為主並保留 ② 的配對統計。"""
+        match = both.get("match") or {}
+        rec = both.get("reconcile") or {}
+        merged = {**DEFAULT_RESULT, **match}
+        merged["errors"] = list(match.get("errors") or []) + [f"③ {e}" for e in (rec.get("errors") or [])]
+        if rec:
+            merged["success"] = rec.get("success", 0)
+            merged["failed"] = match.get("failed", 0) + rec.get("failed", 0)
+            merged["errors"] += [f"③ 第{d['row']}列 {d['order_no']} 未開立發票，未發確認信" for d in rec.get("no_invoice") or []]
+            merged["review"] = list(match.get("review") or []) + [
+                {"列號": d["row"], "類型": "③ 未開立發票", "訂單": d["order_no"], "姓名": d.get("name", ""),
+                 "金額": d.get("amount", ""), "說明": f"已付款但未開發票（{d.get('reason', '')}），未發確認信"}
+                for d in rec.get("no_invoice") or []
+            ] + [
+                {"列號": "", "類型": "③ 失敗", "訂單": "", "姓名": "", "金額": "", "說明": e}
+                for e in rec.get("errors") or []
+            ]
+        return merged
+
+    def atm_year_selectbox(key: str, allow_auto: bool):
+        """1 月才出現：12 月的入帳、待對帳列在前一年度 ATM 檔（salary-system 202612-2 從那裡搬 ATM）。
+        回傳 None＝自動（留空列號時依入帳日期跨年度處理；有列號時用今年）。"""
+        years = atm.january_years()
+        if len(years) < 2:
+            return None
+        options = (["自動（依入帳日期）"] if allow_auto else []) + [str(y) for y in years]
+        choice = st.selectbox("ATM 檔案年度（銀行入帳在哪一年就選哪一年）", options, key=key,
+                              index=0 if allow_auto else len(options) - 1,
+                              help="12 月的入帳要寫在前一年度檔，salary-system 12 月下半月期別才搬得到。")
+        return None if choice.startswith("自動") else int(choice)
 
     def render_atm_auto_match_mode():
         step("4", "配對銀行明細")
-        st.markdown('<div class="info-strip"><b>配對依據</b><ul><li>金額 + 末碼</li><li>金額 + 姓名</li><li>金額 + 備註或時間</li><li>一筆收入可配對 2～5 筆訂單加總；須有末碼/姓名依據且組合唯一</li></ul></div>', unsafe_allow_html=True)
+        st.markdown('<div class="info-strip"><b>配對依據</b><ul><li>金額 + 末碼</li><li>金額 + 姓名</li><li>金額 + 公司名稱（F 欄像公司時比對訂單發票抬頭）</li><li>金額 + M 欄付款時間（與 B 欄入帳時間相差 ±5 分鐘內 → 已配對；M 只有日期 → 需確認）</li><li>金額 + 備註或時間</li><li>一筆收入可配對 2～5 筆訂單加總；須有末碼/姓名依據且組合唯一</li></ul></div>', unsafe_allow_html=True)
         st.markdown('<div class="warn-strip"><b>配對限制</b><ul><li>只靠金額不會自動配對</li><li>必須有末碼、姓名、備註或時間依據</li></ul></div>', unsafe_allow_html=True)
 
-        row_spec = st.text_input("指定銀行列號", placeholder="例如：762-764,767-771")
-        c1, c2, c3, c4 = st.columns([1, 1, 1, 1])
+        c1, c2 = st.columns([1, 3])
         with c1: region = region_selectbox("地區", "atm_match_region", email)
-        with c2: default_service_type = st.text_input("預設服務類別", value="清潔", key="atm_match_service_type")
-        with c3: default_fee_type = st.text_input("預設費用類別", value="服務費用", key="atm_match_fee_type")
-        with c4:
-            st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
-            overwrite_existing = st.checkbox("覆蓋已配對列", value=False, key="atm_match_overwrite")
-        allow_review_prefill = st.checkbox("允許需確認候選預填", value=True, key="atm_match_allow_review_prefill")
+        with c2: row_spec = st.text_input("指定銀行列號（選填）", placeholder="留空＝自動處理近 3 個上班日（連假不算）A:F 有資料、H:O 空白的列；例如：762-764,767-771")
+        match_year = atm_year_selectbox("atm_match_year", allow_auto=True)
+        if match_year is None and row_spec.strip() and len(atm.january_years()) > 1:
+            st.caption(f"有指定列號、年度選「自動」時，列號指的是 {atm.january_years()[-1]} 年度檔；12 月的入帳請選前一年度。")
+        st.caption("N/O 沿用下方待配對列（待付款＝清潔／服務費用；清潔異動＝清潔／異動費或工具組）。沒有訂單：2000＝清潔／新訓費；支出（D 欄）先找清潔異動同日同金額退款＝清潔／退款；其他留給人工確認。")
+        c3, c4 = st.columns(2)
+        with c3: allow_review_prefill = st.checkbox("允許需確認候選預填", value=True, key="atm_match_allow_review_prefill")
+        with c4: overwrite_existing = st.checkbox("覆蓋已配對列", value=False, key="atm_match_overwrite")
+        with_reconcile = st.checkbox(
+            "配對後一併執行 ③ 更新系統對帳（按已付款＋開立發票＋發確認信）", value=False, key="atm_match_with_reconcile",
+            help="只處理這次配對成「已配對」的列；需確認／疑似拆單／非訂單收入不處理。確認信只發給這次改成已付款、付款日是今天的訂單。",
+        )
 
-        execute_btn = st.button("🚀 配對銀行明細", use_container_width=True, disabled=not st.session_state.credentials_ready)
+        # 先盤點：列出這次要處理的列，確認後再執行
+        if st.button("🔍 盤點要處理的列", use_container_width=True, key="atm_match_preview_btn"):
+            try:
+                if row_spec.strip():
+                    wanted = set(memo.parse_row_spec(row_spec.strip()))
+                    with atm.sheet_year(match_year):
+                        all_rows = memo.with_retry(atm.get_atm_worksheet(region).get_all_values)
+                    preview = [{"列號": r, "日期": memo.safe_cell(all_rows[r - 1], 1), "入帳時間": memo.safe_cell(all_rows[r - 1], 2),
+                                "摘要": memo.safe_cell(all_rows[r - 1], 3), "收入": memo.safe_cell(all_rows[r - 1], 5),
+                                "備註": memo.safe_cell(all_rows[r - 1], 6)} for r in sorted(wanted) if r <= len(all_rows)]
+                else:
+                    with atm.sheet_year(match_year):
+                        preview = atm.preview_recent_unmatched_bank_rows(region)
+                st.session_state.atm_match_preview = {"region": region, "row_spec": row_spec.strip(), "rows": preview,
+                                                      "year": match_year}
+            except Exception as e:
+                st.error(f"盤點失敗：{e}")
+        preview = st.session_state.get("atm_match_preview")
+        if preview and (preview["region"], preview["row_spec"], preview.get("year")) != (region, row_spec.strip(), match_year):
+            preview = None  # 地區、列號或年度改了，要重新盤點
+        if preview is not None:
+            if preview["rows"]:
+                st.markdown(f"**將處理 {len(preview['rows'])} 列：** " + "、".join(str(r["列號"]) for r in preview["rows"]))
+                st.dataframe(preview["rows"], use_container_width=True, hide_index=True)
+            else:
+                st.info("沒有要處理的列（近 3 個上班日 A:F 有資料、H:O 空白的列為 0）。")
+
+        execute_btn = st.button("🚀 ② 配對＋③ 更新系統對帳" if with_reconcile else "🚀 配對銀行明細", use_container_width=True, disabled=not st.session_state.credentials_ready)
+        # 要跑的（年度, 列號）：盤點過就只跑盤點確認的列；跨年時盤點結果有「年度」欄，依年度分開跑
+        runs = [(match_year, row_spec.strip())]
+        if preview is not None and not row_spec.strip():
+            # 執行盤點時確認過的那幾列，避免盤點後新進的列沒看過就被處理
+            by_year = {}
+            for r in preview["rows"]:
+                by_year.setdefault(r.get("年度", match_year), []).append(str(r["列號"]))
+            runs = [(y, ",".join(rows)) for y, rows in by_year.items()]
+            if execute_btn and not runs:
+                st.info("盤點結果沒有要處理的列。"); execute_btn = False
 
         with st.expander("執行 LOG", expanded=True):
             log_box_local = st.empty()
@@ -1244,7 +1471,20 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
                 st.session_state.logs = []; st.session_state.atm_match_result = None
                 atm_match_ui_log(f"===== 開始配對銀行明細（{region}）=====")
                 with st.spinner("配對中，請稍候…"):
-                    result = atm.auto_match_bank_rows(region=region, row_spec=row_spec.strip(), overwrite_existing=overwrite_existing, default_service_type=default_service_type.strip() or "清潔", default_fee_type=default_fee_type.strip() or "服務費用", allow_review_prefill=allow_review_prefill, ui_logger=atm_match_ui_log)
+                    # 帶後台 session：F 欄像公司名稱時要查訂單發票抬頭
+                    session = get_session(ui_logger=atm_match_ui_log)
+                    parts = []
+                    for run_year, run_rows in runs:
+                        if run_year and len(runs) > 1:
+                            atm_match_ui_log(f"----- {region} {run_year} 年度 ATM 檔 -----")
+                        with atm.sheet_year(run_year):
+                            if with_reconcile:
+                                both = atm.match_and_reconcile(region, session=session, row_spec=run_rows, overwrite_existing=overwrite_existing, allow_review_prefill=allow_review_prefill, ui_logger=atm_match_ui_log)
+                                part = _merge_match_reconcile_result(both)
+                            else:
+                                part = atm.auto_match_bank_rows(region=region, row_spec=run_rows, overwrite_existing=overwrite_existing, allow_review_prefill=allow_review_prefill, ui_logger=atm_match_ui_log, session=session)
+                        parts.append(atm._tag_year(part, run_year) if run_year and len(runs) > 1 else part)
+                    result = atm.merge_results(parts) if len(parts) > 1 else parts[0]
                 atm_match_ui_log("===== 配對銀行明細完成 =====")
                 st.session_state.atm_match_result = result
                 render_atm_result(result, result_container_local)
@@ -1259,6 +1499,7 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
         c1, c2 = st.columns([1, 3])
         with c1: region = region_selectbox("地區", "atm_reconcile_region", email)
         with c2: row_spec = st.text_input("列號", placeholder="支援：單列 2、逗號分隔 2,3,5、區間 2,3,5-7")
+        reconcile_year = atm_year_selectbox("atm_reconcile_year", allow_auto=False)
         c3, c4, c5 = st.columns(3)
         with c3: do_mark_paid = st.checkbox("按已付款", value=True)
         with c4: do_issue_invoice = st.checkbox("開立發票", value=True)
@@ -1286,7 +1527,8 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
                     raise ValueError("請至少勾選一項要執行的動作")
                 with st.spinner("執行中，請稍候…"):
                     session = get_session(ui_logger=atm_ui_log)
-                    result = atm.process_atm_rows(region=region, row_spec=row_spec, do_mark_paid=do_mark_paid, do_issue_invoice=do_issue_invoice, do_send_mail=do_send_mail, ui_logger=atm_ui_log, session=session)
+                    with atm.sheet_year(reconcile_year):
+                        result = atm.process_atm_rows(region=region, row_spec=row_spec, do_mark_paid=do_mark_paid, do_issue_invoice=do_issue_invoice, do_send_mail=do_send_mail, ui_logger=atm_ui_log, session=session)
                 atm_ui_log("===== 執行完成 =====")
                 st.session_state.atm_result = result
                 render_atm_result(result, atm_result_container)
@@ -1414,6 +1656,86 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
                     else: st.success(f"✅ {r['name']}：清空 {len(r.get('cleared_dates', []))} 天，移除 {r.get('cleared_slot_count', 0)} 筆勾選")
 
     # ============================================================
+    # 功能：檸檬人統計（非保留單訂單裡的檸檬人，每日上午／下午／全天）
+    # ============================================================
+
+    def render_lemon_count_section():
+        import calendar as _calendar
+        step("3", "設定統計期間")
+        count_by = st.radio("統計方式", ["依月份", "依日期區間"], horizontal=True, key="lemon_count_by")
+        if count_by == "依月份":
+            today = date.today()
+            month_options = []
+            for i in range(-1, 12):
+                y, m = divmod(today.year * 12 + today.month - 1 + i, 12)
+                month_options.append(f"{y}-{m + 1:02d}")
+            picked = st.multiselect("月份（可複選）", month_options, default=[month_options[1]], key="lemon_count_months")
+            count_ranges = []
+            for ym in sorted(picked):
+                y, m = int(ym[:4]), int(ym[5:])
+                last = _calendar.monthrange(y, m)[1]
+                count_ranges.append((f"{ym}-01", f"{ym}-{last:02d}"))
+        else:
+            c1, c2 = st.columns(2)
+            with c1: count_start = st.date_input("開始日期", key="lemon_count_start")
+            with c2: count_end = st.date_input("結束日期", value=date.today() + timedelta(days=120), key="lemon_count_end")
+            count_ranges = [(count_start.strftime("%Y-%m-%d"), count_end.strftime("%Y-%m-%d"))]
+        count_btn = st.button("📊 統計檸檬人", use_container_width=True, type="primary",
+                              disabled=not (st.session_state.credentials_ready and count_ranges))
+
+        with st.expander("執行 LOG", expanded=False):
+            log_box_local = st.empty()
+            log_box_local.text("\n".join(st.session_state.logs[-3000:]) if st.session_state.logs else "尚未執行")
+
+        def count_ui_log(msg):
+            st.session_state.logs.append(str(msg))
+            try: log_box_local.text("\n".join(st.session_state.logs[-3000:]))
+            except Exception: pass
+
+        if count_btn:
+            try:
+                st.session_state.logs = []
+                st.session_state.lemon_count_result = None
+                with st.spinner("讀取班表中，請稍候…"):
+                    session = get_session(ui_logger=count_ui_log)
+                    merged = {"days": [], "entries": []}
+                    for r_start, r_end in count_ranges:
+                        part = shift.count_order_lemons_range(
+                            session=session, date_start=r_start, date_end=r_end, ui_logger=count_ui_log)
+                        merged["days"] += part["days"]
+                        merged["entries"] += part["entries"]
+                        merged.setdefault("excluded", []).extend(part.get("excluded") or [])
+                        merged.setdefault("merged_kept", []).extend(part.get("merged_kept") or [])
+                    st.session_state.lemon_count_result = merged
+                st.rerun()
+            except Exception as e:
+                count_ui_log(f"❌ 統計失敗：{e}"); st.error(str(e))
+
+        result = st.session_state.get("lemon_count_result")
+        if result is None:
+            return
+        st.markdown("---"); step("4", "統計結果")
+        days = [d for d in result["days"] if d.get("合計")]
+        groups = [g for g in shift.LEMON_COUNT_GROUPS if g != "晚上" or any(d.get("晚上") for d in days)]
+        c = st.columns(len(groups) + 1)
+        for col, g in zip(c, groups):
+            col.metric(g, sum(d.get(g, 0) for d in days))
+        c[-1].metric("有檸檬人的天數", len(days))
+        if not days:
+            st.info("這個日期區間的訂單（不含檸檬保留單）沒有檸檬人。")
+            return
+        text = shift.format_lemon_progress(result["days"])
+        st.text_area("檸檬人待換專員進度（可直接複製）", text, height=min(60 + 22 * len(days), 500), key="lemon_count_text")
+        try:
+            from function.ui_common import copy_button
+            copy_button("📋 複製進度文字", text, key="lemon_count_copy")
+        except Exception:
+            pass
+        import pandas as pd
+        st.dataframe(pd.DataFrame(days)[["日期", "星期", *groups, "合計", "明細"]],
+                     use_container_width=True, hide_index=True)
+
+    # ============================================================
     # 功能六：服務異動
     # ============================================================
 
@@ -1421,20 +1743,20 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
         "僅開車馬費發票", "異動費(待收款)", "異動費(待退款)",
         "異動平日轉週末(待收款)", "異動週末轉平日(待退款)",
         "加時(待收款)", "減時(待退款)", "客訴(待退款)", "物損(待退款)",
+        *invoice_change.INVOICE_SCENARIOS, *invoice_change.VIP_REFUND_SCENARIOS,
     ]
 
-    def _order_money(order, key, default=0):
-        try: return int(round(float((order or {}).get(key, default) or 0)))
-        except: return default
+    DAY_TYPE_OPTIONS = ["異動平日轉週末(待收款)", "異動週末轉平日(待退款)"]
 
-    def _format_money_for_ui(amount):
-        try: return str(int(round(float(amount or 0))))
-        except: return str(amount or "")
-
-    def _refund_rate_by_workdays(workdays):
-        if workdays >= 4: return 5
-        if workdays <= 1: return 50
-        return 30
+    def build_day_type_row(order, direction, service_note, customer_type, service_date):
+        """平日／週末互轉差額列；可單獨選情境，也可與異動費同時產生。"""
+        to_weekend = direction == DAY_TYPE_OPTIONS[0]
+        time_fee_info = change_order.calc_flat_person_hour_fee(
+            hours=order.get("service_hours", 0), person=order.get("cleaner_count", 0),
+            rate=change_order.day_type_price_difference(service_date, order),
+            label="平日轉週末每人時差額" if to_weekend else "週末轉平日每人時差額")
+        builder = change_order.build_weekday_to_weekend_row if to_weekend else change_order.build_weekend_to_weekday_row
+        return builder(order, time_fee_info, service_note, customer_type=customer_type, service_date=service_date)
 
     def apply_time_change_label(row, scenario, timing):
         prefix = f"{timing}加時" if scenario == "加時(待收款)" else f"{timing}減時"
@@ -1444,46 +1766,6 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
         if j: row["J"] = j
         note = str(row.get("_calc_note", ""))
         if note: row["_calc_note"] = f"{prefix}，{note}"
-        return row
-
-    def apply_refund_fee_on_service_amount(order, fee_info):
-        info = dict(fee_info or {})
-        workdays = int(info.get("workdays", 0) or 0)
-        from service_pricing import load_config
-        if load_config()['enabled']:
-            info['refund_amount'] = max(change_order.get_service_amount(order) - info['change_fee'], 0)
-            return info
-        if (order or {}).get("payway") == "儲值金":
-            return info
-        total = _order_money(order, "total", 0)
-        travel_fee = _order_money(order, "travel_fee", 0)
-        service_amount = max(total - travel_fee, 0)
-        rate_percent = _refund_rate_by_workdays(workdays)
-        change_fee = round(service_amount * rate_percent / 100)
-        refund_amount = max(service_amount - change_fee, 0)
-        info.update({
-            "tier": f"refund_{rate_percent}_percent", "change_fee": change_fee,
-            "billing_units": None, "rate_amount": None, "rate_percent": rate_percent,
-            "service_amount": service_amount, "travel_fee": travel_fee,
-            "refund_amount": refund_amount,
-            "calc_note": (f"{info.get('change_date_text') or change_order.change_date_text()}："
-                          f"服務前{workdays}個工作天異動，退款情境收 {rate_percent}% 異動費："
-                          f"總金額{total} - 車馬費{travel_fee} = 服務費{service_amount}；"
-                          f"服務費{service_amount} × {rate_percent}% = 異動費${change_fee}；退款${refund_amount}"),
-        })
-        return info
-
-    def apply_refund_j_note(row, fee_info):
-        workdays = int((fee_info or {}).get("workdays", 0) or 0)
-        rate_percent = (fee_info or {}).get("rate_percent")
-        change_fee = _format_money_for_ui((fee_info or {}).get("change_fee", row.get("_change_fee", 0)))
-        refund_amount = _format_money_for_ui(row.get("_refund_amount", row.get("_calc_amount", 0)))
-        if rate_percent:
-            row["J"] = f"服務前{workdays}個工作天異動，收{rate_percent}%異動費${change_fee}，退款${refund_amount}"
-        else:
-            row["J"] = f"服務前{workdays}個工作天異動，收異動費${change_fee}，退款${refund_amount}"
-        date_text = (fee_info or {}).get("change_date_text") or change_order.change_date_text()
-        row["J"] = f"{date_text}：{row['J']}"
         return row
 
     def render_calc_amount_html(row):
@@ -1496,13 +1778,171 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
             return "<br>".join(parts) + "<br>"
         return f"<b>試算金額：</b>${row.get('_calc_amount','')}<br>"
 
+    def render_invoice_scenario_inputs(scenario, selected_orders):
+        """待處理發票／VIP 退券情境的輸入欄位；回傳試算需要的參數。"""
+        ic = invoice_change
+        params = {}
+        if scenario == ic.SCENARIO_INVOICE_INFO:
+            st.caption("鯨躍「變更發票資料」直接改；統編請改選「統編錯誤/二聯三聯互轉」。")
+            params["changes"] = {f: st.text_input(f"新{f}（不改留白）", key=f"co_inv_info_{f}") for f in ic.INFO_FIELDS}
+        elif scenario == ic.SCENARIO_CARRIER:
+            params["carrier_type"] = st.selectbox("新載具", ic.CARRIER_TYPES, key="co_inv_carrier_type")
+            params["carrier_code"] = "" if params["carrier_type"] == "紙本發票" else st.text_input(
+                "會員載具 Email" if params["carrier_type"] == ic.MEMBER_CARRIER else "載具號碼",
+                placeholder="例：name@gmail.com" if params["carrier_type"] == ic.MEMBER_CARRIER else "手機條碼例：/VMVA4EV",
+                key="co_inv_carrier_code").strip()
+            if params["carrier_type"] != ic.MEMBER_CARRIER:
+                params["carrier_code"] = params["carrier_code"].upper()
+        elif scenario == ic.SCENARIO_REISSUE:
+            params["kind"] = st.radio("類型", ic.REISSUE_KINDS, horizontal=True, key="co_inv_reissue_kind")
+            if params["kind"] != "三聯轉二聯":
+                params["tax_id"] = st.text_input("正確統編", key="co_inv_tax_id").strip()
+                params["company"] = st.text_input("公司名稱（發票抬頭）", key="co_inv_company").strip()
+            st.caption("更正統編：直接改統編，不開折讓。二聯三聯互轉：原發票全額折讓，再重開正確的發票（不作廢）。")
+        elif scenario == ic.SCENARIO_MERGE:
+            st.caption(f"已勾選 {len(selected_orders)} 筆；只寫一列，整合執行時每張原發票全額折讓，"
+                       "以第一張訂單的發票資料合開一張。")
+        elif scenario in ic.VIP_REFUND_SCENARIOS:
+            params["initiated_by"] = "customer" if scenario == ic.SCENARIO_VIP_REFUND_CUSTOMER else "company"
+            if len(selected_orders) > 1:
+                st.caption(f"VIP 退券以第一筆勾選的訂單 {selected_orders[0]['order_no']} 建立一列。")
+            params["original_invoice"] = st.text_input("原儲值發票號碼", key="co_vip_invoice").strip().upper()
+            params["has_tax_id"] = st.checkbox("原儲值發票有統編（三聯）", key="co_vip_tax_id")
+            p1, p2 = st.columns(2)
+            with p1: params["orig_payway"] = st.selectbox("原儲值付款方式", ["信用卡", "ATM", "現金"], key="co_vip_payway")
+            with p2: params["paid_on"] = st.date_input("原儲值付款日", key="co_vip_paid_on")
+            params["converted"] = st.checkbox("之前是 VIP 時數轉成儲值金（已使用服務要反推原價）", key="co_vip_converted")
+            if params["converted"]:
+                import pandas as pd
+                params["paid_amount"] = st.number_input("實付儲值金額", min_value=0, step=100, key="co_vip_paid_amount")
+                st.caption("已使用的服務（反推原價：非大掃除每 2 人 2 小時平日 $2,310／週末 $2,710，大掃除依各年度一般客價）")
+                editor = st.data_editor(
+                    pd.DataFrame({"服務日期": [None], "人數": [2], "時數": [2.0]}),
+                    num_rows="dynamic", use_container_width=True, key="co_vip_used",
+                    column_config={"服務日期": st.column_config.DateColumn("服務日期", format="YYYY/MM/DD"),
+                                   "人數": st.column_config.NumberColumn("人數", min_value=1, step=1),
+                                   "時數": st.column_config.NumberColumn("時數", min_value=0.5, step=0.5)})
+                used = []
+                for _, r in editor.iterrows():
+                    d = r.get("服務日期")
+                    if d is None or pd.isna(d):
+                        continue
+                    used.append({"service_date": pd.Timestamp(d).date(), "persons": float(r.get("人數") or 0),
+                                 "hours": float(r.get("時數") or 0)})
+                params["used_services"] = used
+            else:
+                params["stored_balance"] = st.number_input("儲值金餘額（不含購物金）", min_value=0, step=100, key="co_vip_balance")
+            params["shopping_credit"] = 0
+            if params["initiated_by"] == "company":
+                params["shopping_credit"] = st.number_input("協商返還購物金金額", min_value=0, step=100, key="co_vip_credit")
+            else:
+                st.caption("客人主動退：購物金不返還。")
+        return params
+
+    def build_invoice_scenario_rows(scenario, selected_orders, params, service_note):
+        ic = invoice_change
+        today_text = change_order._today_taipei_str()
+
+        def service_text(o):
+            return change_order._format_service_datetime(o.get("service_date"), o.get("period_text", ""))
+
+        def customer_type(o):
+            return change_order._customer_type_from_order(o)
+
+        if scenario == ic.SCENARIO_MERGE:
+            return ic.build_merge_rows(selected_orders, service_text(selected_orders[0]), today_text,
+                                       customer_type(selected_orders[0]), service_note)
+        if scenario in ic.VIP_REFUND_SCENARIOS:
+            order = selected_orders[0]
+            refund = ic.calc_vip_refund(
+                params["initiated_by"], paid_amount=params.get("paid_amount", 0),
+                used_services=params.get("used_services"), converted_from_hours=params["converted"],
+                stored_balance=params.get("stored_balance", 0), shopping_credit_refund=params["shopping_credit"])
+            payway = ic.refund_payway(params["orig_payway"], params["paid_on"], change_order.today_taipei())
+            return [ic.build_vip_refund_row(order, refund, params["initiated_by"], params["original_invoice"],
+                                            payway, params["has_tax_id"], service_text(order), today_text, service_note)]
+        rows = []
+        for o in selected_orders:
+            if scenario == ic.SCENARIO_INVOICE_INFO:
+                rows.append(ic.build_info_change_row(o, params["changes"], service_text(o), today_text, customer_type(o)))
+            elif scenario == ic.SCENARIO_CARRIER:
+                rows.append(ic.build_carrier_change_row(o, params["carrier_type"], params["carrier_code"],
+                                                        service_text(o), today_text, customer_type(o)))
+            elif scenario == ic.SCENARIO_REISSUE:
+                rows.append(ic.build_reissue_row(o, params["kind"], params.get("tax_id", ""), params.get("company", ""),
+                                                 service_text(o), today_text, customer_type(o), service_note))
+        for row in rows:
+            row.setdefault("K", service_note or "")
+        return rows
+
     def render_change_order_section():
         step("3", "選擇服務異動步驟")
-        co_mode = st.radio("", ["階段 A：查詢試算（寫入清潔異動工作表）", "階段 B：回填系統（讀工作表寫回後台）"], horizontal=True, label_visibility="collapsed", key="change_order_mode")
+        co_mode = st.radio("", ["階段 A：查詢試算（寫入清潔異動工作表）", "階段 B：回填系統（讀工作表寫回後台）",
+                                "階段 C：自後台補齊＋同步 ATM 工作表"], horizontal=True, label_visibility="collapsed", key="change_order_mode")
         if co_mode.startswith("階段 A"):
             render_change_order_stage_a()
-        else:
+        elif co_mode.startswith("階段 B"):
             render_change_order_stage_b()
+        else:
+            render_change_order_stage_c()
+
+    def render_change_order_stage_c():
+        step("3", "自後台補齊＋同步 ATM 工作表")
+        st.markdown('<div class="info-strip"><b>處理範圍</b><ul><li>登記日期 2026/10/16 以後、B 欄還沒完成的列</li>'
+                    '<li>缺的資料自檸檬後台補「空白格」（不覆蓋）：LINE 連結、客戶類別、姓名、服務時間、原發票號碼／二聯三聯、'
+                    '付款方式、退款金額 S、收款金額 N、收款時間 M（後台已收款才補）、車馬費</li>'
+                    '<li>ATM 退款的銀行代碼／帳號（P／Q）不補，仍需人工</li>'
+                    '<li>待退款／待收款且付款方式 ATM → 補進同地區 ATM 工作表待配對區（同訂單同金額不重複）</li></ul>'
+                    '<b>建議先按「預覽」</b>確認要補的內容，再按「執行」寫入。tool-system 每日 07:50 也會自動執行。</div>',
+                    unsafe_allow_html=True)
+        region = st.selectbox("地區", ["台北", "台中", "桃園", "新竹", "高雄"], key="co_region_c")
+        c_preview, c_run = st.columns(2)
+        preview_btn = c_preview.button("👀 預覽（不寫入）", use_container_width=True,
+                                       disabled=not st.session_state.credentials_ready, key="co_fill_preview")
+        run_btn = c_run.button("🚀 執行補齊＋同步 ATM", type="primary", use_container_width=True,
+                               disabled=not st.session_state.credentials_ready, key="co_fill_run")
+
+        with st.expander("執行 LOG", expanded=True):
+            log_box_local = st.empty()
+            log_box_local.text("\n".join(st.session_state.logs[-3000:]) if st.session_state.logs else "尚未執行")
+
+        def co_log(msg):
+            st.session_state.logs.append(str(msg))
+            try: log_box_local.text("\n".join(st.session_state.logs[-3000:]))
+            except: pass
+
+        if preview_btn or run_btn:
+            dry_run = bool(preview_btn)
+            st.session_state.logs = []
+            co_log(f"===== 【{region}】{'預覽' if dry_run else '執行'}：自後台補齊＋同步 ATM 工作表 =====")
+            try:
+                with st.spinner("讀取清潔異動並查詢後台中…"):
+                    session = get_session(ui_logger=co_log)
+                    result = change_order_fill.run(region, session, log=co_log, dry_run=dry_run)
+                c1, c2 = st.columns(2)
+                c1.metric("補齊列數" if not dry_run else "會補齊列數", len(result["filled"]))
+                c2.metric("新增 ATM 列" if not dry_run else "會新增 ATM 列", len(result["atm_rows"]))
+                if dry_run:
+                    st.info("以上為預覽，尚未寫入；確認後請按「執行補齊＋同步 ATM」。")
+                else:
+                    st.success("✅ 已完成")
+            except Exception as e:
+                co_log(f"❌ 失敗：{e}"); st.error(str(e))
+
+    def _co_vip_calendar(phone, session, co_log):
+        """VIP（儲值金餘額 > 0）才用電話查日曆；非 VIP 或查不到電話回傳 None。"""
+        phone = calendar_phone_search.normalize_phone(phone)
+        if not phone:
+            return None
+        try:
+            if not calendar_phone_search.is_vip_balance(change_order.fetch_member_balance(phone, session)):
+                return None
+        except Exception as exc:
+            co_log(f"⚠️ VIP 判斷失敗（略過日曆查詢）：{exc}")
+            return None
+        info = calendar_phone_search.lookup_calendar_by_phone(phone)
+        co_log(f"📅 VIP 日曆查詢：{info['count']} 筆" if not info.get("error") else f"⚠️ 日曆查詢失敗：{info['error']}")
+        return info
 
     def render_change_order_stage_a():
         step("4", "查詢訂單")
@@ -1527,7 +1967,9 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
 
         if search_btn:
             try:
-                st.session_state.logs = []; st.session_state.co_phone_orders = []; st.session_state.co_calc_rows = []
+                st.session_state.logs = []; st.session_state.co_phone_orders = []; st.session_state.co_calc_rows = []; st.session_state.co_vip_calendar = None
+                for _k in [k for k in st.session_state.keys() if str(k).startswith("co_order_pick_")]:
+                    del st.session_state[_k]
                 co_log("===== 開始查詢訂單 =====")
                 with st.spinner("查詢中，請稍候…"):
                     session = get_session(ui_logger=co_log)
@@ -1537,6 +1979,10 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
                         single = change_order.fetch_order_basic(keyword_input.strip(), session=session, ui_logger=co_log, by="orderNo")
                         orders = [single] if single else []
                 st.session_state.co_phone_orders = orders
+                st.session_state.co_vip_calendar = _co_vip_calendar(
+                    keyword_input.strip() if query_by == "電話" else (orders[0].get("phone", "") if orders else ""),
+                    session, co_log,
+                )
                 co_log(f"✅ 查詢完成，共 {len(orders)} 筆"); st.rerun()
             except Exception as e:
                 co_log(f"❌ 查詢失敗：{e}"); st.error(str(e))
@@ -1545,14 +1991,28 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
         if not orders: return
 
         st.markdown("---"); step("5", "目前已付款未服務的訂單列表")
+        if st.session_state.get("co_vip_calendar"):
+            st.caption("⭐ VIP")
+            calendar_phone_search.render_calendar_link(st, st.session_state.co_vip_calendar, key="co-vip-cal")
         selected_orders = []
         for o in orders:
             service_date_text = o["service_date"].strftime("%Y-%m-%d") if o.get("service_date") else "（無日期資訊）"
             label = f"{o['order_no']}　{o.get('customer_name','')}　服務日期：{service_date_text}　時數：{o.get('service_hours',0)}小時　人數：{o.get('cleaner_count',0)}人　總金額：${o.get('total',0)}"
-            if st.checkbox(label, value=True, key=f"co_order_pick_{o['order_no']}"): selected_orders.append(o)
+            if st.checkbox(label, value=False, key=f"co_order_pick_{o['order_no']}"): selected_orders.append(o)
 
         if not selected_orders:
             st.info("請至少勾選一筆訂單再繼續。"); return
+
+        # 用訂單編號查詢時，後台訂單列表與會員頁都可能抓不到手機：讓專員手動補上，避免試算時卡住
+        for o in selected_orders:
+            if o.get("phone"):
+                continue
+            typed = st.text_input(f"會員電話｜{o['order_no']}（系統查不到，請手動輸入）",
+                                  placeholder="例：0912345678", key=f"co_manual_phone_{o['order_no']}")
+            phone = change_order.normalize_mobile(typed)
+            if typed and not phone:
+                st.warning("請輸入 09 開頭 10 碼手機（可含 +886）")
+            o["phone"] = phone
 
         st.markdown("---"); step("6", "選擇異動情境")
         c1, c2 = st.columns([1, 1.5])
@@ -1578,6 +2038,14 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
                 change_person = st.number_input("異動人數", min_value=1, step=1, value=1, key="co_time_person")
             manual_amount = None
             if is_manual_refund: manual_amount = st.number_input("退款金額", min_value=0, step=50, value=0, key="co_manual_amount")
+            also_day_type = None
+            if scenario == "異動費(待收款)":
+                if st.checkbox("同時改平日／週末（另產生一列差額）", value=False, key="co_also_day_type"):
+                    _orig = selected_orders[0].get("service_date")
+                    _default_dir = 1 if (_orig and _orig.weekday() >= 5) else 0
+                    also_day_type = st.radio("互轉方向", DAY_TYPE_OPTIONS, index=_default_dir, horizontal=True, key="co_day_type_dir")
+                    st.caption("異動費與平日／週末差額會各寫一列，金額分開計算、分開回填。")
+            invoice_params = render_invoice_scenario_inputs(scenario, selected_orders)
         with c2:
             customer_type = "一般"
             st.caption("啟用自訂價格後，客戶類別依會員儲值金（含購物金）餘額自動判定。")
@@ -1591,6 +2059,13 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
         if calc_btn:
             try:
                 co_log("===== 開始試算 ====="); calc_rows = []
+                if scenario in invoice_change.INVOICE_SCENARIOS or scenario in invoice_change.VIP_REFUND_SCENARIOS:
+                    if scenario in invoice_change.INVOICE_SCENARIOS:
+                        for order in selected_orders:
+                            change_order.refresh_pricing_balance(order, get_session(ui_logger=co_log))
+                    calc_rows = build_invoice_scenario_rows(scenario, selected_orders, invoice_params, service_note)
+                    st.session_state.co_calc_rows = calc_rows
+                    co_log(f"✅ 試算完成，共 {len(calc_rows)} 筆"); st.rerun()
                 for order in selected_orders:
                     change_order.refresh_pricing_balance(order, get_session(ui_logger=co_log))
                     if scenario == "僅開車馬費發票":
@@ -1603,23 +2078,22 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
                         time_fee_info = change_order.calc_time_change_fee(service_date_input, hours=change_hours, person=change_person, order=order)
                         row = change_order.build_reducetime_row(order, time_fee_info, service_note, customer_type=customer_type, service_date=service_date_input)
                         calc_rows.append(apply_time_change_label(row, scenario, time_change_timing)); continue
-                    if scenario == "異動平日轉週末(待收款)":
-                        time_fee_info = change_order.calc_flat_person_hour_fee(hours=order.get("service_hours", 0), person=order.get("cleaner_count", 0), rate=change_order.day_type_price_difference(service_date_input, order), label="平日轉週末每人時差額")
-                        calc_rows.append(change_order.build_weekday_to_weekend_row(order, time_fee_info, service_note, customer_type=customer_type, service_date=service_date_input)); continue
-                    if scenario == "異動週末轉平日(待退款)":
-                        time_fee_info = change_order.calc_flat_person_hour_fee(hours=order.get("service_hours", 0), person=order.get("cleaner_count", 0), rate=change_order.day_type_price_difference(service_date_input, order), label="週末轉平日每人時差額")
-                        calc_rows.append(change_order.build_weekend_to_weekday_row(order, time_fee_info, service_note, customer_type=customer_type, service_date=service_date_input)); continue
+                    if scenario in DAY_TYPE_OPTIONS:
+                        calc_rows.append(build_day_type_row(order, scenario, service_note, customer_type, service_date_input)); continue
                     if scenario == "客訴(待退款)":
                         calc_rows.append(change_order.build_manual_refund_row(order, manual_amount, change_order.TYPE_COMPLAINT_REFUND, service_note, customer_type=customer_type, service_date=service_date_input)); continue
                     if scenario == "物損(待退款)":
                         calc_rows.append(change_order.build_manual_refund_row(order, manual_amount, change_order.TYPE_DAMAGE_REFUND, service_note, customer_type=customer_type, service_date=service_date_input)); continue
-                    fee_info = change_order.calc_change_fee(order, service_date=service_date_input)
                     if scenario == "異動費(待收款)":
+                        # 改期、仍要服務：VIP／一般客都依工作天數收改期異動費
+                        fee_info = change_order.calc_change_fee(order, service_date=service_date_input)
                         calc_rows.append(change_order.build_charge_row(order, fee_info, service_note, customer_type=customer_type, service_date=service_date_input))
                     else:
-                        fee_info = apply_refund_fee_on_service_amount(order, fee_info)
-                        row = change_order.build_refund_row(order, fee_info, service_note, customer_type=customer_type, service_date=service_date_input)
-                        calc_rows.append(apply_refund_j_note(row, fee_info))
+                        # 取消、不服務：VIP 免收；一般客依工作天數收 5%／30%／50%
+                        fee_info = change_order.calc_cancel_fee(order, service_date=service_date_input)
+                        calc_rows.append(change_order.build_refund_row(order, fee_info, service_note, customer_type=customer_type, service_date=service_date_input))
+                    if also_day_type:
+                        calc_rows.append(build_day_type_row(order, also_day_type, service_note, customer_type, service_date_input))
                 st.session_state.co_calc_rows = calc_rows
                 co_log(f"✅ 試算完成，共 {len(calc_rows)} 筆"); st.rerun()
             except Exception as e:
@@ -1699,8 +2173,18 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
         if pending:
             st.markdown("---"); step("4", "待處理清單（請勾選要回填的項目）")
             selected = []
+            # 2026-11-30 Jenny：加收／退款金流（R 欄）空白的列先警示、預設不勾，不用等匯出訂單才發現
+            flow_missing = [p for p in pending if p.get("flow_missing")]
+            if flow_missing:
+                st.error("⚠️ 以下列 R 欄付款方式空白，加收金流／退款金流不得空白，請先到清潔異動補 R 欄再重新掃描"
+                         "（扣／回／返儲值金不用填，會自動寫「儲值金」）：\n\n"
+                         + "\n".join(f"- 第 {p['sheet_row']} 列 {p['order_no']}（{p.get('status', '')}）" for p in flow_missing))
             for item in pending:
                 status = item.get("status") or ("待收款" if item["kind"] == "charge" else "待退款")
+                if item.get("flow_missing"):
+                    st.checkbox(f"⚠️ {item['order_no']}（{status}，Sheet 第 {item['sheet_row']} 列）— {item['flow_missing']}",
+                                value=False, disabled=True, key=f"co_pick_{item['sheet_row']}")
+                    continue
                 checked = st.checkbox(f"{item['order_no']}（{status}，Sheet 第 {item['sheet_row']} 列）", value=True, key=f"co_pick_{item['sheet_row']}")
                 detail = f"H 欄客戶姓名：{item.get('customer_name','')}　｜　J 欄：{item.get('j_note','')}"
                 if item.get("kind") == "refund": detail += f"　｜　Y 欄：{item.get('refund_invoice_type','')}"
@@ -1891,6 +2375,9 @@ def render_memo_system(forced_main_section=None, shared_backend_email=None, shar
             render_lemon_assign_section()
         else:
             render_clear_shift_section()
+
+    elif main_section == "📊 檸檬人統計":
+        render_lemon_count_section()
 
     elif main_section == "💰 財務對帳":
         render_atm_section()

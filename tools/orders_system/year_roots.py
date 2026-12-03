@@ -172,6 +172,25 @@ def _child(drive, parent_id: str, name: str, folder: bool) -> Dict:
     return hits[0]
 
 
+def _find_shared_folder(drive, parent_id: str, name: str) -> Dict:
+    """根目錄沒分享給服務帳號時列不出子項目；改用名稱直接找已分享給它的資料夾。
+    只接受「上層就是 parent_id，或上層看不到」且唯一的一個，避免抓到別處同名資料夾。"""
+    target = _norm(name)
+    escaped = name.replace("\\", "\\\\").replace("'", "\\'")
+    res = drive.files().list(
+        q=f"name = '{escaped}' and mimeType = '{FOLDER_MIME}' and trashed = false",
+        fields="files(id,name,parents)", pageSize=50,
+        supportsAllDrives=True, includeItemsFromAllDrives=True,
+    ).execute()
+    hits = [f for f in res.get("files", [])
+            if _norm(f.get("name")) == target and (not f.get("parents") or parent_id in f["parents"])]
+    exact = [f for f in hits if parent_id in (f.get("parents") or [])]
+    hits = exact or hits
+    if len(hits) != 1:
+        raise FileNotFoundError(f"找不到「{name}」" if not hits else f"「{name}」有 {len(hits)} 個同名資料夾")
+    return hits[0]
+
+
 def resolve(drive, rule: Rule, year: int, area: str = "", file_index: int = 0) -> Tuple[str, str]:
     """依規則找出 year 年度的檔案，回傳 (檔案ID, 路徑說明)。"""
     if not rule.file_names or rule.file_names[0].startswith("工作表"):
@@ -183,7 +202,10 @@ def resolve(drive, rule: Rule, year: int, area: str = "", file_index: int = 0) -
         if not template:
             continue
         name = _fill(template, year, area)
-        node = _child(drive, node, name, folder=True)["id"]
+        try:
+            node = _child(drive, node, name, folder=True)["id"]
+        except FileNotFoundError:
+            node = _find_shared_folder(drive, node, name)["id"]
         path.append(name)
     entry = rule.file_names[min(file_index, len(rule.file_names) - 1)]
     # 同一個檔可登記多種寫法，用「｜」分隔，依序找（例如 2027 起改名的新檔名｜2026 的舊檔名）
@@ -221,6 +243,17 @@ class YearRoots:
             self._drive = self._drive_factory()
         return self._drive
 
+    def _resolve(self, rule: Rule, year: int, area: str, file_index: int) -> Tuple[str, str]:
+        """閒置太久的 Drive 連線會斷（Broken pipe／連線重設）：重建連線後再試一次。"""
+        try:
+            return resolve(self.drive, rule, year, area, file_index)
+        except (OSError, ConnectionError) as exc:
+            if isinstance(exc, FileNotFoundError):
+                raise
+            self._log(f"⚠ Drive 連線中斷（{exc}），重新連線再試一次")
+            self._drive = None
+            return resolve(self.drive, rule, year, area, file_index)
+
     def _report(self, rule: Rule, text: str) -> None:
         """text 以「地區 年度」開頭；同一列每個地區保留一行，寫回 L 欄。"""
         key = (rule.row, text)
@@ -248,7 +281,7 @@ class YearRoots:
         key = (rule.row, year, area, file_index)
         try:
             if key not in self._resolved:
-                self._resolved[key] = resolve(self.drive, rule, year, area, file_index)
+                self._resolved[key] = self._resolve(rule, year, area, file_index)
             found, path = self._resolved[key]
         except Exception as exc:
             if rule.mode == MODE_ROOT:
@@ -277,7 +310,7 @@ class YearRoots:
         key = (rule.row, year, area, file_index)
         try:
             if key not in self._resolved:
-                self._resolved[key] = resolve(self.drive, rule, year, area, file_index)
+                self._resolved[key] = self._resolve(rule, year, area, file_index)
         except Exception as exc:
             self._report(rule, f"{label} 找不到：{exc}")
             raise FileNotFoundError(f"年度根目錄找不到「{category}／{area or '共用'}」{year} 年度檔：{exc}") from exc
@@ -294,10 +327,11 @@ RELOAD_SECONDS = 600  # 常駐程式每 10 分鐘重讀一次，改 K 欄模式�
 
 
 def _get_service_account_info() -> dict:
-    """自帶一份服務帳號憑證解析，不依賴 orders.py（內容與 orders.py 的
-    get_service_account_info 一致）。ATM 本機排程等獨立執行環境沒有部署
-    orders.py，若在這裡 import orders 會讓整段年度根目錄查詢
-    ModuleNotFoundError，連帶讓呼叫方（例如 ATM 待付款複查）整個失敗。"""
+    """自帶一份服務帳號憑證解析，不依賴 orders.py／shared.gsheet（shared.gsheet
+    本身又 import orders，一樣會循環帶到整個 orders.py）。ATM 本機排程等
+    獨立執行環境沒有部署 orders.py，若在這裡 import orders 會讓整段年度
+    根目錄查詢 ModuleNotFoundError，連帶讓呼叫方（例如 ATM 待付款複查）
+    整個失敗。內容與 shared/gsheet.py 的 get_service_account_info 一致。"""
     import json
     import os
 

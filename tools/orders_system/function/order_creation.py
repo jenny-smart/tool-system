@@ -20,9 +20,13 @@ from function.ui_common import (
     person_hour_display, last_summary_card_html,
 )
 from shared.execution_log_service import log_execution
+from function import cleaning_pattern_ui as _cpui
+from shared import cleaning_pattern as _cp
+from function import main_sub_order_ui as _msui
 
 import quick_order as qo
-from service_pricing import unit_price
+from service_pricing import makeup_paid_tier, unit_price
+from shared import calendar_phone_search as _cps
 
 _REQUIRED_QUICK_ORDER_NAMES = [
     "quick_lookup_member",
@@ -316,10 +320,16 @@ def render_old_customer(backend_email, backend_password, env):
         try:
             with st.spinner("查詢中…"):
                 st.session_state.q_lookup = quick_lookup_member(env_name=env, backend_email=backend_email.strip(), backend_password=backend_password.strip(), phone=q_phone.strip(), clean_type_id=CLEAN_TYPE_ID_MAP[q_clean_type])
+                _payload = st.session_state.q_lookup.get("member_payload")
+                st.session_state.q_vip_calendar = (
+                    _cps.lookup_calendar_by_phone(st.session_state.q_lookup.get("phone"))
+                    if _payload and _cps.is_vip_balance(_cps.member_balance(_payload)) else None
+                )
             st.session_state.q_order_result = {}
         except Exception as e:
             st.error(f"查詢失敗：{e}")
             st.session_state.q_lookup = None
+            st.session_state.q_vip_calendar = None
     lookup = st.session_state.get("q_lookup")
     if lookup is not None:
         member_payload = lookup.get("member_payload")
@@ -444,6 +454,9 @@ def render_old_customer(backend_email, backend_password, env):
             addr_list = member_payload.get("member", {}).get("memberAddressList", [])
             addr_options = [a.get("address", "") for a in addr_list if a.get("address")]
             st.markdown(f"**會員姓名：** {member.get('name', '')}　|　**會員電話：** {lookup.get('phone', '')}")
+            if st.session_state.get("q_vip_calendar"):
+                st.caption("⭐ VIP")
+                _cps.render_calendar_link(st, st.session_state.q_vip_calendar, key="old-vip-cal")
             step("3", "舊客服務資訊")
             info_panel("使用說明", ["先確認服務地址。", "確認服務類別、付款方式與區域。", "依客人狀況選擇『已知日期』或『依需求搜尋』。"])
             if not addr_options:
@@ -550,6 +563,20 @@ def render_old_customer(backend_email, backend_password, env):
                             )
                 else:
                     st.caption("發票資訊：儲值金訂單不開立發票")
+                _old_pat = _cpui.render_pattern_inputs(
+                    "old", CLEAN_TYPE_ID_MAP[q_clean_type_confirm],
+                    title="🏠 本次清潔細項（選填；沒填就沿用上一筆同地址訂單）", ping_keep_label="沿用上一筆",
+                )
+                if _old_pat["used"]:
+                    st.caption("本次會用上方細項送出（未填的欄位視為 0），不沿用上一筆的細項。")
+                try:
+                    _old_tier = "vip" if float(qo.account_balance(member_payload)) > 0 else "regular"
+                except Exception:
+                    _old_tier = "regular"
+                _msui.render_person_hour_coupon(
+                    backend_email, backend_password, env, "old", "old_discount_code",
+                    default_region=q_region, default_tier=_old_tier, member_name=member.get("name") or "",
+                )
                 q_discount_code = st.text_input("優惠代碼（選填，有才填）", key="old_discount_code")
 
                 upcoming_orders = get_unserved_paid_orders(lookup["session"], lookup["phone"], member_payload, addr_options, today_value=date.today())
@@ -609,6 +636,7 @@ def render_old_customer(backend_email, backend_password, env):
                         # v8.15：開始新的一次建單嘗試前，先清空上一次殘留的舊結果。
                         st.session_state.q_order_result = {}
                         st.session_state.old_results_multi = []
+                        st.session_state.old_combined_line_message = ""
                         _multi_results = []
                         try:
                             _old_invoice_kwargs = (
@@ -631,7 +659,7 @@ def render_old_customer(backend_email, backend_password, env):
                         for _i, entry in enumerate(old_entries, start=1):
                             try:
                                 with st.spinner(f"建單中（第 {_i}/{len(old_entries)} 筆），請稍候…"):
-                                    result = quick_create_order(env_name=env, payway=q_payway, region=q_region, lookup_result=lookup, address=q_address, clean_type_id=CLEAN_TYPE_ID_MAP[q_clean_type_confirm], date_s=entry["date"].strftime("%Y-%m-%d"), period_s=entry["period"], hour=entry["hour"], person=entry["person"], discount_code=q_discount_code.strip(), allow_auto_lemon_shift=old_allow_auto_lemon, **_old_invoice_kwargs)
+                                    result = quick_create_order(env_name=env, payway=q_payway, region=q_region, lookup_result=lookup, address=q_address, clean_type_id=CLEAN_TYPE_ID_MAP[q_clean_type_confirm], date_s=entry["date"].strftime("%Y-%m-%d"), period_s=entry["period"], hour=entry["hour"], person=entry["person"], discount_code=q_discount_code.strip(), allow_auto_lemon_shift=old_allow_auto_lemon, extra_fields=(_old_pat["fields"] if _old_pat["used"] else None), **_old_invoice_kwargs)
                                     # 不立即發確認信，等 user 確認後再發
                                     result["mail_sent"] = False
                                     result["mail_msg"] = "尚未發送"
@@ -653,6 +681,8 @@ def render_old_customer(backend_email, backend_password, env):
                                     message=str(e), traceback_text=traceback.format_exc(),
                                 )
                         st.session_state.old_results_multi = _multi_results
+                        with st.spinner("產生合併 LINE 訊息中…"):
+                            st.session_state.old_combined_line_message = combined_line_message_for_results(_multi_results, env)
                         if len(_multi_results) == 1 and _multi_results[0]["ok"]:
                             # 只有 1 筆時，沿用原本單筆的詳細結果卡呈現方式
                             st.session_state.q_order_result = _multi_results[0]["result"]
@@ -701,10 +731,9 @@ def render_old_customer(backend_email, backend_password, env):
                 st.success(f"✅ 第{_i}筆：{res['order_no']}　{res.get('date')} {res.get('period')}　專員：{res.get('staff') or '（無班表資料）'}")
                 if res.get("address_mismatch_warning"):
                     st.warning(res["address_mismatch_warning"])
-                if res.get("line_message"):
-                    copy_button(f"複製第{_i}筆 LINE 訊息", res["line_message"], f"copy_old_multi_line_{_i}")
             else:
                 st.error(f"❌ 第{_i}筆（{r.get('date')} {r.get('period')}）失敗：{r.get('error')}")
+        render_multi_line_messages(old_results_multi, st.session_state.get("old_combined_line_message") or "", "copy_old_multi")
 
     order_result = st.session_state.get("q_order_result")
     if order_result:
@@ -763,6 +792,56 @@ def render_old_customer(backend_email, backend_password, env):
             copy_button("複製 LINE 訊息", line_message, "copy-line-message")
         with col_memo:
             st.text_area("N-J Memo", NJ_MEMO, height=200, label_visibility="collapsed", key="nj_memo_order_result")
+        _msui.render_main_sub_section(
+            backend_email, backend_password, env, "old", main_order_no=order_result.get("order_no", ""),
+            main_date=order_result.get("date"), main_person=order_result.get("person") or 4,
+            main_hour=PERIOD_HOUR_MAP.get(str(order_result.get("period_s") or ""), 8),
+            main_period_s=str(order_result.get("period_s") or ""),
+        )
+
+
+
+def combined_line_message_for_results(results, env_name):
+    """一次建立多筆訂單（舊客／新客）時，把成功的訂單合併成一則 LINE 訊息。
+
+    沿用 LINE 通知產生器的合併邏輯（後台查回每筆訂單的時段/金額/車馬費），
+    格式與「合併通知」一致。成功不到 2 筆時回傳空字串（沿用單筆訊息）。
+    """
+    ok_results = [r["result"] for r in results or [] if r.get("ok") and (r.get("result") or {}).get("order_no")]
+    if len(ok_results) < 2:
+        return ""
+    first = ok_results[0]
+    try:
+        _info, message = qo.build_combined_line_message_from_order_nos(
+            env_name, "", "", [r["order_no"] for r in ok_results],
+            fallback_region=first.get("region") or "台北",
+            session=first.get("session"),
+        )
+        return message
+    except Exception as e:
+        return f"（合併 LINE 訊息產生失敗：{e}，請改用下方各筆訊息）"
+
+
+def render_multi_line_messages(results, combined_message, key_prefix):
+    """多筆結果的 LINE 訊息：有合併訊息時顯示合併版，各筆訊息收進展開區。"""
+    per_order = [(i, r["result"]) for i, r in enumerate(results, start=1) if r.get("ok") and r["result"].get("line_message")]
+    merged_ok = bool(combined_message) and not combined_message.startswith("（合併 LINE 訊息產生失敗")
+    if combined_message:
+        st.markdown("#### 💬 合併 LINE 訊息")
+        if merged_ok:
+            st.text_area("合併 LINE 訊息", combined_message, height=380, label_visibility="collapsed", key=f"{key_prefix}_combined_text")
+            copy_button("複製合併 LINE 訊息", combined_message, f"{key_prefix}_combined_copy")
+        else:
+            st.warning(combined_message)
+    if not per_order:
+        return
+    if merged_ok:
+        with st.expander("各筆單獨 LINE 訊息"):
+            for i, res in per_order:
+                copy_button(f"複製第{i}筆 LINE 訊息", res["line_message"], f"{key_prefix}_line_{i}")
+    else:
+        for i, res in per_order:
+            copy_button(f"複製第{i}筆 LINE 訊息", res["line_message"], f"{key_prefix}_line_{i}")
 
 
 def render_new_customer(backend_email, backend_password, env):
@@ -817,44 +896,18 @@ def render_new_customer(backend_email, backend_password, env):
     with sc3:
         pass
 
-    # 清潔項目細節
-    with st.expander("🏠 清潔項目細節（選填，用於計算時數）", expanded=False):
-        _ci1, _ci2, _ci3, _ci4, _ci5, _ci6 = st.columns(6)
-        with _ci1:
-            nc_room = st.number_input("房間", min_value=0, value=0, key="nc_room_d")
-        with _ci2:
-            nc_bathroom = st.number_input("衛浴", min_value=0, value=0, key="nc_bathroom_d")
-        with _ci3:
-            nc_balcony = st.number_input("陽台", min_value=0, value=0, key="nc_balcony_d")
-        with _ci4:
-            nc_livingroom = st.number_input("客廳", min_value=0, value=0, key="nc_livingroom_d")
-        with _ci5:
-            nc_kitchen = st.number_input("廚房", min_value=0, value=0, key="nc_kitchen_d")
-        with _ci6:
-            nc_window = st.text_input("窗戶", value="", placeholder="數量", key="nc_window_d")
-        _ci7, _ci8 = st.columns([1, 5])
-        with _ci7:
-            nc_shutter = st.text_input("百葉窗", value="", placeholder="數量", key="nc_shutter_d")
-        st.markdown("**加購項目**")
-        _bv1, _bv2, _bv3, _bv4, _bv5, _bv6, _bv7, _bv8, _bv9 = st.columns(9)
-        with _bv1:
-            nc_clothes = "1" if st.checkbox("衣物洗晾", key="nc_clothes_d") else "0"
-        with _bv2:
-            nc_dyson = "1" if st.checkbox("DYSON除蟎", key="nc_dyson_d") else "0"
-        with _bv3:
-            nc_refrigerator = "1" if st.checkbox("冰箱清理", key="nc_fridge_d") else "0"
-        with _bv4:
-            nc_disinfection = "1" if st.checkbox("簡易消毒", key="nc_disinfect_d") else "0"
-        with _bv5:
-            nc_go_abroad = "1" if st.checkbox("30日內出國", key="nc_abroad_d") else "0"
-        with _bv6:
-            nc_home_move = "1" if st.checkbox("搬家打包", key="nc_move_d") else "0"
-        with _bv7:
-            nc_storage = "1" if st.checkbox("收納整理", key="nc_storage_d") else "0"
-        with _bv8:
-            nc_cabinet = "1" if st.checkbox("櫥櫃清潔", key="nc_cabinet_d") else "0"
-        with _bv9:
-            nc_quintuple = "1" if st.checkbox("五倍券", key="nc_quintuple_d") else "0"
+    # 清潔項目細節：依服務類別顯示居家／辦公室欄位，可貼評估備註自動補填。
+    _nc_ctid = CLEAN_TYPE_ID_MAP[nc_clean_type]
+    _nc_pat = _cpui.render_pattern_inputs("nc", _nc_ctid)
+    _nc_pf = _nc_pat["fields"]
+    nc_room, nc_bathroom, nc_balcony, nc_livingroom, nc_kitchen = (
+        _nc_pf[x] for x in ("room", "bathroom", "balcony", "livingroom", "kitchen"))
+    nc_window, nc_shutter = _nc_pf["window"], _nc_pf["shutter"]
+    (nc_clothes, nc_dyson, nc_refrigerator, nc_disinfection, nc_go_abroad,
+     nc_home_move, nc_storage, nc_cabinet, nc_quintuple) = (
+        _nc_pf[x] for x in ("clothes", "dyson", "refrigerator", "disinfection", "go_abord",
+                            "home_move", "storage", "cabinet", "quintuple"))
+    _nc_extra_pattern = {x: _nc_pf[x] for x in ("office", "meetingroom", "toilet", "tearoom", "seat", "uncleaned", "pet") if x in _nc_pf}
 
     step("3", "日期與人時")
     nc_n_orders = st.number_input("建立筆數", min_value=1, max_value=10, value=1, key="nc_n_orders_d")
@@ -892,6 +945,7 @@ def render_new_customer(backend_email, backend_password, env):
         nc_notice = st.text_area("客服備註", height=80, key="nc_notice_d")
 
     nc_d_allow_auto_lemon = auto_lemon_checkbox("nc_d_allow_auto_lemon")
+    _msui.render_person_hour_coupon(backend_email, backend_password, env, "nc", "nc_discount_code_d")
     nc_discount_code = st.text_input("優惠代碼（選填，有才填；未填時使用貼上資料中的優惠代碼）", key="nc_discount_code_d")
 
     # 會員查詢後若表單已改動，不能再用舊的日期／時段快照送單。
@@ -901,8 +955,7 @@ def render_new_customer(backend_email, backend_password, env):
         "manual_payway": st.session_state.get("nc_payway_manual_select", ""),
         "allow_lemon": nc_d_allow_auto_lemon, "discount_code": nc_discount_code,
         "actual_time": nc_actual_time, "memo": nc_memo, "notice": nc_notice,
-        "details": [nc_service_type, nc_room, nc_bathroom, nc_balcony,
-                    nc_livingroom, nc_kitchen, nc_window, nc_shutter, nc_clothes],
+        "details": [nc_service_type, dict(_nc_pf)],
     }
     _pending_before_submit = st.session_state.get("nc_pending_old")
     if _pending_before_submit and _pending_before_submit.get("form_snapshot") != _nc_form_snapshot:
@@ -915,6 +968,7 @@ def render_new_customer(backend_email, backend_password, env):
         # 舊的成功結果還留在畫面上跟新的錯誤訊息重疊混淆。
         st.session_state.nc_result = {}
         st.session_state.nc_results_multi = []
+        st.session_state.nc_combined_line_message = ""
         st.session_state.nc_pending_old = None
         if not nc_raw.strip():
             st.error("請貼上客人資料")
@@ -930,7 +984,14 @@ def render_new_customer(backend_email, backend_password, env):
             _nc_phone = _parsed.get("phone", "")
             _nc_email = _parsed.get("email", "")
             _nc_address = _parsed.get("address", "")
-            _nc_ping = _parsed.get("ping", "4")
+            # 坪數：細項有選就用；否則用客人資料的坪數依服務類別（辦公室代號不同）重算。
+            if _nc_pat["ping"]:
+                _nc_ping = _nc_pat["ping"]
+            elif _parsed.get("ping_number"):
+                _nc_ping = _cp.ping_code(_parsed["ping_number"], _nc_ctid)
+            else:
+                _nc_ping = _parsed.get("ping", "4")
+            _nc_ping_value = _parsed.get("ping_number")
             # v8.12：付款方式偵測不到時，改用上方手動選擇的值；兩者皆無則擋下建單，
             # 不可默默預設成信用卡。
             _nc_payway = _parsed.get("payway", "") or st.session_state.get("nc_payway_manual_select", "")
@@ -992,11 +1053,21 @@ def render_new_customer(backend_email, backend_password, env):
                         "company_no": _nc_company_no,
                         "member_email": _m_existing.get("email", ""),
                         "allow_auto_lemon_shift": nc_d_allow_auto_lemon,
+                        # 貼上資料有坪數時，舊客路徑也要用這次的坪數，不可沿用上一張訂單的坪數。
+                        "extra_fields": {
+                            # 細項有填就整組帶入（同舊客成單規則），否則只帶坪數與服務項目。
+                            **(dict(_nc_pf) if _nc_pat.get("used") else {}),
+                            **{k: v for k, v in (
+                                ("ping", _nc_ping if (_nc_ping_value or _nc_pat["ping"]) else ""),
+                                ("serviceType", nc_service_type),
+                            ) if v},
+                        },
                     }
                     st.rerun()
                 elif _nc_lookup is not None:
                     try:
                         st.session_state.nc_results_multi = []
+                        st.session_state.nc_combined_line_message = ""
                         _nc_multi_results = []
                         for _ei, _entry in enumerate(nc_entries, start=1):
                             with st.spinner(f"建立會員 → 查詢地址 → 建單（第 {_ei}/{len(nc_entries)} 筆：{_entry['date']} {_entry['period']} {_entry['person']}人{_entry['hour']}小時）…"):
@@ -1020,6 +1091,7 @@ def render_new_customer(backend_email, backend_password, env):
                                             "disinfection": nc_disinfection, "go_abord": nc_go_abroad,
                                             "home_move": nc_home_move, "storage": nc_storage,
                                             "cabinet": nc_cabinet, "quintuple": nc_quintuple,
+                                            **_nc_extra_pattern,
                                             "date_s": _entry["date"].strftime("%Y-%m-%d"),
                                             "period_s": _entry["period"],
                                             "hour": str(_entry["hour"]),
@@ -1061,6 +1133,8 @@ def render_new_customer(backend_email, backend_password, env):
                                         message=str(_e_entry), traceback_text=traceback.format_exc(),
                                     )
                         st.session_state.nc_results_multi = _nc_multi_results
+                        with st.spinner("產生合併 LINE 訊息中…"):
+                            st.session_state.nc_combined_line_message = combined_line_message_for_results(_nc_multi_results, env)
                         if len(_nc_multi_results) == 1 and _nc_multi_results[0]["ok"]:
                             # 只有 1 筆時，沿用原本單筆的詳細結果卡呈現方式
                             st.session_state.nc_result = _nc_multi_results[0]["result"]
@@ -1120,6 +1194,7 @@ def render_new_customer(backend_email, backend_password, env):
                             hour=_pe["hour"], person=_pe["person"],
                             discount_code=_nc_pending.get("discount_code", ""),
                             allow_auto_lemon_shift=_nc_pending["allow_auto_lemon_shift"],
+                            extra_fields=_nc_pending.get("extra_fields") or None,
                             **_invoice,
                         )
                         old_result["mail_sent"] = False
@@ -1143,6 +1218,8 @@ def render_new_customer(backend_email, backend_password, env):
                         message=str(e), traceback_text=traceback.format_exc(),
                     )
             st.session_state.nc_results_multi = _pending_results
+            with st.spinner("產生合併 LINE 訊息中…"):
+                st.session_state.nc_combined_line_message = combined_line_message_for_results(_pending_results, env)
             if len(_pending_results) == 1 and _pending_results[0]["ok"]:
                 st.session_state.nc_result = _pending_results[0]["result"]
             st.session_state.nc_pending_old = None
@@ -1165,10 +1242,9 @@ def render_new_customer(backend_email, backend_password, env):
                     st.warning(res["existing_member_warning"])
                 if res.get("address_mismatch_warning"):
                     st.warning(res["address_mismatch_warning"])
-                if res.get("line_message"):
-                    copy_button(f"複製第{_i}筆 LINE 訊息", res["line_message"], f"copy_nc_multi_line_{_i}")
             else:
                 st.error(f"❌ 第{_i}筆（{r.get('date')} {r.get('period')}）失敗：{r.get('error')}")
+        render_multi_line_messages(_nc_multi, st.session_state.get("nc_combined_line_message") or "", "copy_nc_multi")
 
     # 顯示建單結果
     _r = st.session_state.get("nc_result", {})
@@ -1232,6 +1308,11 @@ def render_new_customer(backend_email, backend_password, env):
             with col_nc_memo:
                 st.text_area("N-J Memo", NJ_MEMO, height=200, label_visibility="collapsed", key="nj_memo_nc_result")
                 copy_button("複製 N-J Memo", NJ_MEMO, "copy-nj-memo-nc-result")
+        _msui.render_main_sub_section(
+            backend_email, backend_password, env, "nc", main_order_no=_r.get("order_no", ""),
+            main_date=_r.get("date_s"), main_person=_r.get("person") or 4, main_hour=_r.get("hour") or 8,
+            main_period_s=str(_r.get("period_s") or ""),
+        )
 
 
 def render_order_conversion(backend_email, backend_password, env):
@@ -1434,6 +1515,11 @@ def render_order_conversion(backend_email, backend_password, env):
         _new_amt_detail = "＋".join(f"{r['price_with_tax']}元" for r in new_orders_ok) if new_orders_ok else "0元"
         if conv_stage2.get("ph_warning"):
             st.warning(conv_stage2["ph_warning"])
+        _co = conv_stage2.get("change_order_result")
+        if _co and not _co.get("skipped"):
+            (st.success if _co.get("ok") else st.error)(f"🧾 {_co.get('message', '')}")
+        elif _co and "向客人收款" in str(_co.get("message", "")):
+            st.info(f"💰 {_co['message']}")
         elif _orig_amount:
             st.success(f"✅ 金額比對：原訂單A {_orig_amount}元 ＝ 新訂單合計 {_new_amt_detail} = {_new_amount}元")
         else:
@@ -1461,6 +1547,7 @@ def render_topup_diff(backend_email, backend_password, env):
         "日期類型由服務日期自動判斷：週一到週五為平日，週六日為週末。",
         "儲值金清零單走 /booking/stored_value_routine，優惠券A = 服務總額 - 儲值金餘額；剩餘額用儲值金扣掉後歸零。",
         "補差價訂單走 /booking/single，優惠券B = 原儲值金餘額，付款方式限 ATM / 信用卡。",
+        "年節期間（大掃除 PART1／PART2）補差價訂單總金額一律以一般客（非VIP）單價計算。",
     ])
     step("4", "客人與服務資料")
     sv1, sv2, sv3 = st.columns(3)
@@ -1593,6 +1680,9 @@ def render_topup_diff(backend_email, backend_password, env):
                     st.error(f"換成檸檬人失敗：{e}")
         step("6", "第二段：建立客付補價差訂單")
         st.markdown(f'<div class="hint-box">客付補價差單會建立優惠券B，面額為原儲值金餘額 <b>{stored_stage["balance"]}</b> 元，付款方式為 <b>{sv_customer_payway}</b>。</div>', unsafe_allow_html=True)
+        if makeup_paid_tier(sv_svc_date, stored_stage["balance"]) == "regular" and stored_stage["balance"] > 0:
+            _sv_regular_unit = unit_price(sv_svc_date, "regular")
+            st.caption(f"年節期間：補差價單總金額以一般客計價 {_sv_regular_unit} × {sv_person_hours} = {_sv_regular_unit * sv_person_hours}（含稅，未扣優惠券B）")
         _sv_stage_ready = bool(lemon_r.get("success"))
         if st.button("② 建立客付補價差訂單（single）", use_container_width=True, key="sv_create_paid_btn", disabled=not _sv_stage_ready):
             # v8.15：開始新的一次嘗試前，先清空上一次殘留的舊結果。

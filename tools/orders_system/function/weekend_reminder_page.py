@@ -18,7 +18,7 @@ from shared.execution_log_service import log_execution
 def render(backend_email, backend_password, env):
     step("3", "週末服務 LINE 提醒")
     info_panel("建議流程", [
-        "在畫面顯示的『建議執行日』查詢名單；系統只列服務日期區間內的已付款訂單。",
+        "在畫面顯示的『建議執行日』查詢名單；系統列出服務日期區間內的已付款訂單（待付款不列入）。",
         "名單中的『新增』代表尚未寫入追蹤表；『已存在』代表訂單編號已記錄。",
         "勾選後按『儲存勾選名單』，只會寫入 Google Sheet，不會發送 LINE。",
         "需要通知時請開啟 LINE、複製訊息並由客服人工送出。",
@@ -105,21 +105,38 @@ def render(backend_email, backend_password, env):
                 }
                 for row in wr_rows
             ]
+            # 2026-11-20 Jenny：已退款／取消訂單整列淡紅底，提醒客服取消已預約的 LINE
+            _editor_data = _editable
+            try:
+                import pandas as _pd
+
+                _refund_statuses = {"已退款", "取消訂單"}
+                _df = _pd.DataFrame(_editable)
+                if "訂單狀態" in _df.columns and _df["訂單狀態"].isin(_refund_statuses).any():
+                    _editor_data = _df.style.apply(
+                        lambda r: ["background-color: #fbcccc" if r.get("訂單狀態") in _refund_statuses else "" for _ in r],
+                        axis=1,
+                    )
+            except Exception:
+                _editor_data = _editable
             _edited = st.data_editor(
-                _editable, use_container_width=True, hide_index=True, key="wr_editor",
+                _editor_data, use_container_width=True, hide_index=True, key="wr_editor",
+                # 2026-11-19 Jenny：欄位順序對齊內勤工作表單「週末提醒」A～H，進度欄放最後
                 column_order=[
-                    "選取", "資料狀態", "訂單編號", "服務日期", "姓名",
-                    "通知狀態", "通知時間",
-                    "回覆狀態", "回覆時間", "LINE",
-                    "服務時間", "電話", "地址",
+                    "選取", "資料狀態",
+                    "訂單編號", "服務日期", "服務時間", "姓名", "LINE", "電話", "地址", "訂單狀態", "通知內容",
+                    "通知狀態", "通知時間", "回覆狀態", "回覆時間",
                     "回覆備註", "發送錯誤", "最後更新",
                 ],
                 disabled=[
-                    "訂單編號", "服務日期", "服務時間", "姓名", "電話", "地址",
-                    "LINE", "資料狀態", "通知時間", "回覆時間",
+                    "訂單狀態", "訂單編號", "服務日期", "服務時間", "姓名", "電話", "地址",
+                    "LINE", "通知內容", "資料狀態", "通知時間", "回覆時間",
                     "發送錯誤", "最後更新",
                 ],
                 column_config={
+                    "訂單狀態": st.column_config.TextColumn("付款狀態"),
+                    "姓名": st.column_config.TextColumn("訂購人"),
+                    "通知內容": st.column_config.TextColumn("通知內容", width="medium"),
                     "選取": st.column_config.CheckboxColumn("儲存", help="只儲存勾選訂單，不會發送 LINE"),
                     "資料狀態": st.column_config.TextColumn(
                         "資料狀態", help="新增＝Google Sheet 尚無此訂單編號＋服務日期（改期後的新日期也算新增）；已存在＝將更新原列，不會重複新增。",
@@ -167,7 +184,7 @@ def render(backend_email, backend_password, env):
                         st.success(
                             f"已儲存 {len(_selected)} 筆：新增 {_new_count} 筆、"
                             f"更新 {_updated_count} 筆；同訂單編號＋服務日期不會重複，"
-                            "新增列已先插入內勤工作表單「週末提醒」。"
+                            "內勤工作表單「週末提醒」已同步（新增列排在該日最下方）。"
                         )
                         log_execution(
                             function_name="週末服務提醒：儲存勾選名單", status="成功",
