@@ -294,7 +294,8 @@ class ScheduleTests(unittest.TestCase):
         self.assertNotIn(f"'{ss.SHEET_NAME}'!J4", cells)   # 空白列
         self.assertEqual(cells[f"'{ss.SHEET_NAME}'!J3"], 'tool-system')
         last = len(existing) + 1
-        self.assertEqual(cells[f"'{ss.SHEET_NAME}'!J{last - 2}"], 'investment-system')
+        self.assertEqual(cells[f"'{ss.SHEET_NAME}'!J{last - 3}"], 'investment-system')
+        self.assertEqual(cells[f"'{ss.SHEET_NAME}'!J{last - 2}"], 'salary-system')
         self.assertEqual(cells[f"'{ss.SHEET_NAME}'!J{last - 1}"], 'salary-system')
         self.assertEqual(cells[f"'{ss.SHEET_NAME}'!J{last}"], 'op-system')
 
