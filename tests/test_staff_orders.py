@@ -35,3 +35,14 @@ def test_fields_mapped_by_header_name():
     out = so.build_staff_orders([H, row("A", "2026/12/1", staff="甲 X 乙")], None, "20261202")
     rec = dict(zip(out[0], out[1]))
     assert rec["服務專員"] == "甲 X 乙" and rec["服務時數"] == "3" and rec["服務細項"] == ""
+
+
+def test_previous_staff_orders_tab_used_as_prev_month_source():
+    from tools.field_management.staff_orders import FIELDS, build_staff_orders
+    old_tab = [FIELDS,
+               ["LC1", "2026/11/30", "09:00-12:00", "3", "甲", "", "A X B", "1專業清潔", "居家清潔", ""],
+               ["LC0", "2026/10/31", "09:00-12:00", "3", "乙", "", "A", "1專業清潔", "居家清潔", ""]]
+    this_month = [FIELDS,
+                  ["LC2", "2026/12/01", "09:00-12:00", "3", "丙", "", "B", "1專業清潔", "居家清潔", ""]]
+    values = build_staff_orders(this_month, old_tab, "20261201")
+    assert [r[0] for r in values[1:]] == ["LC1", "LC2"]

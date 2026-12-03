@@ -285,12 +285,15 @@ TARGET_SHEET_NAME = "訂單資料"
 def update_staff_orders(cfg, area, date_key, drive, sheets, source_folder_id, this_month_values) -> str:
     """在當年度「內勤工作表單」重寫「專員訂單」（上個月 1 日～今天）。"""
     try:
-        from .staff_orders import build_staff_orders, previous_month_file_dates, write_staff_orders
+        from .staff_orders import (build_staff_orders, previous_month_file_dates,
+                                   read_staff_orders, write_staff_orders)
     except ImportError:
-        from staff_orders import build_staff_orders, previous_month_file_dates, write_staff_orders
+        from staff_orders import (build_staff_orders, previous_month_file_dates,
+                                  read_staff_orders, write_staff_orders)
     from tools.common.year_roots import choose_file_id
 
     prev_values = None
+    prev_source = ""
     for d in previous_month_file_dates(date_key):
         base = f"{d}訂單-{area}"
         try:
@@ -299,13 +302,23 @@ def update_staff_orders(cfg, area, date_key, drive, sheets, source_folder_id, th
         except Exception:
             continue
         prev_values = read_file_values(drive, sheets, prev_file)
-        log(f"專員訂單：上個月資料取自 {prev_file.get('name', base)}")
+        prev_source = prev_file.get("name", base)
         break
-    if prev_values is None:
-        log("⚠ 專員訂單：找不到上個月最後幾天的匯出檔，只列本月訂單")
 
     office_id = choose_file_id("內勤工作表單", area, get_spreadsheet_id(cfg, "office", area),
                                year=int(date_key[:4]))
+    if prev_values is None:
+        # 月底清理已把上個月的匯出檔丟到垃圾桶 → 改用昨天寫好的「專員訂單」（跨年讀前一年的表）
+        prev_year = int(previous_month_file_dates(date_key)[0][:4])
+        prev_office_id = office_id if prev_year == int(date_key[:4]) else choose_file_id(
+            "內勤工作表單", area, get_spreadsheet_id(cfg, "office", area), year=prev_year)
+        prev_values = read_staff_orders(sheets, prev_office_id)
+        if prev_values is not None:
+            prev_source = f"{prev_year} 內勤工作表單原有的「專員訂單」"
+    if prev_values is None:
+        log("⚠ 專員訂單：找不到上個月最後幾天的匯出檔，也沒有原本的專員訂單，只列本月訂單")
+    else:
+        log(f"專員訂單：上個月資料取自 {prev_source}")
     values = build_staff_orders(this_month_values, prev_values, date_key)
     n = write_staff_orders(sheets, office_id, values, log)
     return f"專員訂單 {n} 筆" + ("" if prev_values is not None else "（缺上個月）")
