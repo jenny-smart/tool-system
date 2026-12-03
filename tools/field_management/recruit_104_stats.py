@@ -394,8 +394,23 @@ def _run_file(until: date, cdp_url: str, dry_run: bool = False, log: Callable[[s
     return {"written": len(written_total), "spreadsheet_id": spreadsheet_id}
 
 
+ALERT_KEY = "recruit_104_weekly"
+
+
 def notify_login(reason: str = "") -> None:
-    """Mac 跳提醒視窗：請到 Agent Chrome 登入 104。"""
+    """Mac 跳提醒視窗：請到 Agent Chrome 登入 104。
+    2026-12-04 Jenny：改走排程異常提醒（視窗有〔已處理〕，沒處理每小時再跳；之後跑成功自動算已處理）——
+    凌晨 04:40 跑失敗時人不在電腦前，只跳一次會看不到。"""
+    message = (f"{reason}\n\n排程要抓 104 每週數據，但 Agent Chrome 沒有登入 104 招募管理，自動登入也沒成功。\n"
+               "請在 Agent Chrome 打開 https://vip.104.com.tw 登入（勾選「記住帳號」），再到 Tools App 外場排程"
+               "「【新人排程】104週報（排入 Mac）」重新執行；補跑成功會自動算已處理。")
+    try:
+        from tools.scheduling import alerts
+
+        alerts.add(ALERT_KEY, "【排程異常】104 週報：請登入 104 招募管理", message)
+        return
+    except Exception as exc:  # 讀不到主控表時退回只跳一次的視窗
+        print(f"⚠️ 排程異常提醒建立失敗，改直接跳視窗：{exc}", flush=True)
     import subprocess
 
     subprocess.run([sys.executable, "-m", "tools.notify_popup", "--title", "104 週報：請登入 104 招募管理",
@@ -418,6 +433,13 @@ def main() -> int:
         print(f"❌ {exc}", flush=True)
         notify_login(str(exc))
         return 2
+    if not args.dry_run:
+        try:  # 跑成功：之前「請登入 104」的提醒算已處理，不再跳
+            from tools.scheduling import alerts
+
+            alerts.resolve_key(ALERT_KEY)
+        except Exception as exc:
+            print(f"⚠️ 異常提醒標已處理失敗：{exc}", flush=True)
     return 0
 
 
