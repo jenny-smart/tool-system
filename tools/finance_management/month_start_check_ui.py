@@ -81,6 +81,9 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
         return
     rows = [r for r in result[1] if not keys or r["key"] in keys]
     day = first_day_after(period)
+    if keys and tuple(keys) == ("fixed_mail",) and rows and "mail_status" in rows[0]:
+        _render_mail_items(rows[0], period, day, create_task, log, username, prefix)
+        return
     todo = [r for r in rows if not r["done"]]
     if not todo:
         st.success(f"✅ 期別 {period} 的月初工作全部完成")
@@ -146,4 +149,38 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
         for message in messages:
             (st.error if message.startswith("❌") else st.success if message.startswith("✅") else st.info)(message)
         st.caption("本機 Agent 的項目需要一點時間，稍後再按一次「盤點」確認。")
+        st.session_state.pop(f"{prefix}_result", None)
+
+
+MAIL_ITEM_NAMES = {"Amazon Web Services": "Amazon"}
+
+
+def _render_mail_items(row: dict, period: str, day, create_task, log, username: str, prefix: str) -> None:
+    """2026-12-03 Jenny：台北固定費用依項目（眾點／震旦行／Amazon）盤點，不是依地區；勾哪幾項就只查哪幾項的信。"""
+    status = row["mail_status"]
+    label_month = f"{period[:4]}.{period[4:]}"
+    missing = [MAIL_ITEM_NAMES.get(i, i) for i, done in status.items() if not done]
+    if missing:
+        st.warning(f"期別 {period}：{len(status)} 項，✅ 已新增 {len(status) - len(missing)} 項、還沒新增：{'、'.join(missing)}"
+                   "（已預設打勾）。")
+    else:
+        st.success(f"✅ 期別 {period}：{len(status)} 項都已新增到請款記錄／台北")
+    table = pd.DataFrame([{
+        RUN_COLUMN: not done,
+        "項目": MAIL_ITEM_NAMES.get(item, item),
+        "狀態": "✅ 已新增" if done else "❌ 還沒新增",
+        "說明": f"請款記錄／台北「{label_month}-{item}」" + ("" if done else "：查信後新增"),
+    } for item, done in status.items()])
+    edited = st.data_editor(table, hide_index=True, width="stretch", key=f"{prefix}_mail_items",
+                            disabled=[c for c in table.columns if c != RUN_COLUMN])
+    picked = [item for item, flag in zip(status, edited[RUN_COLUMN]) if flag]
+    for item in (i for i in picked if status[i]):
+        st.caption(f"「{MAIL_ITEM_NAMES.get(item, item)}」已新增過，執行時會略過，不會重複新增。")
+    todo = [i for i in picked if not status[i]]
+    if st.button(f"▶️ 查信並新增勾選的 {len(todo)} 項", key=f"{prefix}_mail_do", disabled=not todo):
+        with st.spinner("查信中…"):
+            messages = chk.run_rows([dict(row, mail_items=todo)], day, create_task, log=log,
+                                    created_by=username or "台北固定費用")
+        for message in messages:
+            (st.error if message.startswith("❌") else st.success if message.startswith("✅") else st.info)(message)
         st.session_state.pop(f"{prefix}_result", None)

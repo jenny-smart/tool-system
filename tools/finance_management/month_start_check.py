@@ -197,7 +197,8 @@ def fixed_mail_row(period: str, status, err: str = "") -> dict:
     cells = {a: (NA, "") for a in AREAS}
     cells["台北"] = (FAIL, "未新增：" + "、".join(missing)) if missing else (OK, f"{period[:4]}.{period[4:]} 已新增")
     return make_row("fixed_mail", label, cells, "fixed_mail", required=("台北",), remind=False,
-                    note="5／8／10 日排程也會查信", extra={"mail_items": [k for k, done in status.items() if not done]})
+                    note="5／8／10 日排程也會查信", extra={"mail_items": [k for k, done in status.items() if not done],
+                                                       "mail_status": dict(status)})
 
 
 # 排入的鐘點以主控表「排程設定」month_start_queue 的時間為準；讀不到時用這個（2026-11-11 排程設定是 09:00）
