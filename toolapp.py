@@ -3266,7 +3266,8 @@ def run_deposit_report_flag_discrepancies(*, month="", start_date=None, end_date
     return f"完成：檢查 {result['checked']} 人（今年已上課），標記異常 {result['flagged']} 筆"
 
 
-def run_fubon_statement_lc_filter(*, month="", start_date=None, end_date=None, area="全區", selected_rows=None, on_progress=None):
+def run_fubon_statement_lc_filter(*, month="", start_date=None, end_date=None, area="全區", selected_rows=None, on_progress=None,
+                                  confirm_overwrite=False):
     from tools.finance_management.statement_rules import apply_rules
 
     cities = ["台北", "台中", "桃園", "新竹", "高雄"]
@@ -3283,10 +3284,13 @@ def run_fubon_statement_lc_filter(*, month="", start_date=None, end_date=None, a
         if i > 0:
             time.sleep(3)  # 地區之間稍微間隔，避免瞬間打太多 Sheets API 請求觸發配額限制
         try:
-            result = apply_rules(city, start_date=start_date, end_date=end_date)
+            result = apply_rules(city, start_date=start_date, end_date=end_date, confirm_overwrite=confirm_overwrite)
             message = f"{city}：更新 {result['updated_rows']} 格，插入 {result['inserted_rows']} 列"
             if result.get("conflict_rows"):
                 message += f"；⚠ 規則衝突略過 {result['conflict_rows']} 列：{result.get('diagnostics', '')}"
+            if result.get("confirm_rows"):
+                message += (f"；✋ 已標好的列沒改 {result['confirm_rows']} 列（可能是手動調整過）：{result.get('confirm_detail', '')}"
+                            "——確認要改的話勾「覆蓋已標好的列」再執行")
             messages.append(message)
             if on_progress:
                 on_progress(messages[-1], "success")
@@ -5214,6 +5218,10 @@ with date_col:
                 end_date_value = st.date_input(
                     "結束日期", value=today_date, key="finance_end_date"
                 )
+            if selected_function == "【財報】財報富邦更新｜套用篩選規則（財報篩選規則分頁）":
+                # 2026-12-03 Jenny：已標好的列可能是手動調過（電費、水費分兩個月…），預設不改，列出來給你確認
+                st.checkbox("覆蓋已標好的列（我確認過）", value=False, key="finance_rules_confirm_overwrite",
+                            help="沒勾：已經有 I／L 的列，規則要改的只列出來不改。勾了才改，R 欄會記下原本的 I／L。")
 
     elif system_type in ["vip", "monthly_scheduler"]:
         st.markdown('<div class="field-label">📆 執行期別</div>', unsafe_allow_html=True)
@@ -6705,6 +6713,8 @@ if run_clicked:
                 )
             if selected_function == "【整合執行】儲值金完整流程（複製＋轉檔＋搬運＋套用公式）":
                 finance_kwargs["backfill_prev"] = bool(st.session_state.get("finance_vip_backfill_prev"))
+            if selected_function == "【財報】財報富邦更新｜套用篩選規則（財報篩選規則分頁）":
+                finance_kwargs["confirm_overwrite"] = bool(st.session_state.get("finance_rules_confirm_overwrite"))
             if selected_function == "【財報】各區固定費用匯款":
                 finance_kwargs["execute_fubon_transfer"] = fixed_expense_execute_fubon
                 finance_kwargs["selected_rows"] = fixed_expense_selected_rows

@@ -327,3 +327,26 @@ class FixedExpenseRequestRowsTest(unittest.TestCase):
         self.assertEqual(rows[2][3:6], ["分店支出2%", "2026.08-2%-台中", 4401])
         self.assertEqual(rows[-1][3:6], ["稅捐", "2026.08-稅捐-台中", -586])
         self.assertEqual(sum(r[5] for r in rows), 36112)
+
+
+def test_manual_rows_with_bank_data_are_not_rewritten_or_duplicated():
+    """2026-12-02 Jenny：7/31 手動記的新竹 2026.06 分錄（Google 大寫、分店收入-2%、說明被截短）不能再補寫，
+    也不能被重排蓋掉日期／摘要。"""
+    from tools.finance_management import fixed_expense_transfer as t
+
+    bank = ["FALSE", "2026/07/31", "2026/07/31 10:43:07", "網路自轉"]
+    manual = [bank + ["-8,113", "", "3,335,339", "竹盟", "Google行銷費", "", "2026/07/31", "2026.06-Google行銷費-新竹"],
+              bank + ["-812", "", "3,335,339", "竹盟", "Google代理商服務費", "", "2026/07/31", "2026.06-Google代理商服-新竹"],
+              bank + ["", "4,393", "3,335,339", "竹盟", "分店收入-2%", "", "2026/07/31", "2026.06-2%-新竹"],
+              bank + ["-10,000", "", "3,335,339", "竹盟", "內勤薪資", "", "2026/07/31", "2026.06-內勤薪資-新竹"]]
+    planned = [[False, "", "", "", -8113, "", "", "", "google行銷費", "", "", "2026.06-google行銷費-新竹"],
+               [False, "", "", "", -811, "", "", "", "google代理商服務費", "", "", "2026.06-google代理商服務費-新竹"],
+               [False, "", "", "", "", 4393, "", "", "分店收入2%", "", "", "2026.06-2%-新竹"],
+               [False, "", "", "", -10000, "", "", "", "內勤薪資", "", "", "2026.06-內勤薪資-新竹"]]
+    existing = [["header"]] + manual
+    assert t._manual_batch_rows(existing, planned) == [2, 3, 4, 5]
+    assert t._missing_statement_rows(existing, planned, "台北") == []
+    assert t._fingerprint(manual[2]) == t._fingerprint(planned[2])  # 分店收入-2% ＝ 分店收入2%
+    # 程式自己寫的列（沒有銀行資料）照舊比對
+    assert t._missing_statement_rows([["header"]] + planned[:2], planned, "台北") == planned[2:]
+    assert t._has_bank_data(manual[0]) and not t._has_bank_data(planned[0])

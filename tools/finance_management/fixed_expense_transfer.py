@@ -514,6 +514,9 @@ def _fingerprint(row: list[object], *, tolerant: bool = False) -> tuple[str, str
         if label.endswith(area) and not label.endswith(f"-{area}"):
             label = f"{label[:-len(area)]}-{area}"
             break
+    # 2026-12-02 Jenny：手動打的分錄寫法不同也要認得（Google／google、分店收入-2%、說明欄被截成「Google代理商服」）
+    account = account.lower().replace("分店收入-2%", "分店收入2%").replace("分店支出-2%", "分店支出2%")
+    label = label.lower().replace("代理商服務費", "代理商服")
     return account, label, e_amount, f_amount
 
 
@@ -526,6 +529,8 @@ def _fingerprints(rows: list[list[object]]) -> Counter:
 
 
 def _missing_statement_rows(existing: list[list[object]], planned: list[list[object]], location: str) -> list[list[object]]:
+    if _manual_batch_rows(existing, planned):  # 已手動記帳：不補、不動
+        return []
     have = _fingerprints(existing)
     missing: list[list[object]] = []
     for row in planned:
@@ -561,6 +566,10 @@ def _reorder_statement_rows(
     row_numbers = _matching_statement_row_numbers(existing, planned)
     if len(row_numbers) != len(planned):
         return
+    # 2026-12-02 Jenny：只能重排程式自己寫的列（B～D、G、H、J、K 都空白）。7/31 新竹／桃園手動分錄有銀行資料，
+    # 舊版把預覽順序整列（A:L）蓋上去，手動列的日期／摘要／餘額被清空、科目也錯位。
+    if any(_has_bank_data(existing[n - 1]) for n in row_numbers):
+        return
     current = [_raw_fingerprint(existing[row_number - 1], tolerant=True) for row_number in row_numbers]
     expected = [_raw_fingerprint(row) for row in planned]
     if current == expected:
@@ -575,6 +584,18 @@ def _reorder_statement_rows(
             ],
         },
     ).execute()
+
+
+def _has_bank_data(row: list[object]) -> bool:
+    """銀行明細／手動分錄會有日期、時間、摘要、餘額、附註等欄；程式寫的固定費用分錄只有 A、E、F、I、L。"""
+    return any(str(_cell(row, col)).strip() for col in (2, 3, 4, 7, 8, 10, 11))
+
+
+def _manual_batch_rows(existing: list[list[object]], planned: list[list[object]]) -> list[int]:
+    """財報裡已經有這批的分錄（同期別、同科目說明、同地區），而且那列帶銀行資料＝這批是手動記的，程式不要再寫（回傳列號）。"""
+    wanted = {_fingerprint(row, tolerant=True)[1] for row in planned}
+    return [n for n, row in enumerate(existing, start=1)
+            if _has_bank_data(row) and _fingerprint(row, tolerant=True)[1] in wanted]
 
 
 def _plan_year(plan: dict[str, object]) -> int | None:
@@ -597,6 +618,13 @@ def assert_plan_not_posted(plan: dict[str, object]) -> None:
         if _fingerprints(existing) & _fingerprints(planned_rows):
             label = f"{target}（{report_area}財報）" if report_area and report_area != target else target
             raise ValueError(f"{label} 已有相同固定費用分錄，未進行銀行匯款")
+
+
+def _program_note() -> str:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    return f"程式寫入：{TOOL_NAME}（tool-system）{datetime.now(ZoneInfo('Asia/Taipei')):%Y-%m-%d %H:%M}"
 
 
 def _append_statement_rows(spreadsheet_id: str, title: str, existing: list[list[object]], rows: list[list[object]]) -> int:
@@ -629,6 +657,10 @@ def _append_statement_rows(spreadsheet_id: str, title: str, existing: list[list[
     requests.extend([
         {"copyPaste": {"source": source, "destination": destination, "pasteType": "PASTE_FORMAT", "pasteOrientation": "NORMAL"}},
         {"copyPaste": {"source": source, "destination": destination, "pasteType": "PASTE_DATA_VALIDATION", "pasteOrientation": "NORMAL"}},
+        # 2026-12-02 Jenny：程式用 Jenny 帳號寫入，版本記錄分不出是誰改的 → L 欄加註解標明是程式寫的
+        {"updateCells": {"range": {"sheetId": sheet_id, "startRowIndex": start_row - 1, "endRowIndex": end_row,
+                                   "startColumnIndex": 11, "endColumnIndex": 12},
+                         "rows": [{"values": [{"note": _program_note()}]} for _ in rows], "fields": "note"}},
     ])
     service.spreadsheets().batchUpdate(
         spreadsheetId=spreadsheet_id,
@@ -640,6 +672,10 @@ def _append_statement_rows(spreadsheet_id: str, title: str, existing: list[list[
         valueInputOption="USER_ENTERED",
         body={"values": rows},
     ).execute()
+    try:  # 執行Log 記下寫到哪幾列，之後查版本記錄才知道哪些是程式寫的
+        log_execution(TOOL_NAME, "", "寫入", f"{title} 第 {start_row}～{end_row} 列（{len(rows)} 列，試算表 {spreadsheet_id}）")
+    except Exception:
+        pass
     return len(rows)
 
 
