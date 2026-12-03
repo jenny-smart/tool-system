@@ -487,10 +487,15 @@ def find_account_row(page: Page, account: BankAccount, timeout_ms: int = 5_000) 
 
 def query_form_context(page: Page) -> tuple[Frame | Page, object, object] | None:
     for candidate in [page, *page.frames]:
-        start = candidate.locator('[id="form1:startDate"]')
-        end = candidate.locator('[id="form1:endDate"]')
-        if start.count() and end.count() and start.first.is_visible() and end.first.is_visible():
-            return candidate, start.first, end.first
+        try:
+            start = candidate.locator('[id="form1:startDate"]')
+            end = candidate.locator('[id="form1:endDate"]')
+            if start.count() and end.count() and start.first.is_visible() and end.first.is_visible():
+                return candidate, start.first, end.first
+        except Exception:
+            # 2026-12-03：點「交易明細查詢」後 frame 會重新載入，掃到一半被卸下（Frame was detached）
+            # 不能整個中斷（台中 08:00／09:03 都因此失敗），跳過這個 frame，下一輪再找。
+            continue
     return None
 
 
