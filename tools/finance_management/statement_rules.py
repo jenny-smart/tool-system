@@ -512,7 +512,8 @@ def _sheet_id_for_title(service, spreadsheet_id: str, title: str) -> int:
     raise RuntimeError(f"試算表 {spreadsheet_id} 找不到分頁「{title}」")
 
 
-def apply_rules(area: str, start_date=None, end_date=None, only_unlabeled: bool = False) -> dict[str, int]:
+def apply_rules(area: str, start_date=None, end_date=None, only_unlabeled: bool = False,
+                confirm_overwrite: bool = False) -> dict[str, int]:
     """套用所有啟用規則到指定地區的財報「富邦更新」分頁。
 
     目標位置一律透過「財報設定」解析：例如執行地區＝台北，就只讀寫台北財報
@@ -520,13 +521,17 @@ def apply_rules(area: str, start_date=None, end_date=None, only_unlabeled: bool 
 
     only_unlabeled＝True：只處理還沒標好的列（I 空白或 L 是空白／#N/A／「2026.05-」），
     已經標好的列不動，避免改到已經結帳月份的標記（財報更新整理用這個模式）。
+    confirm_overwrite＝False（預設，2026-12-03 Jenny）：已經標好的列（可能是手動調整過，例如電費、水費分成兩個月）
+    規則要改 I／L、搬金額或插列時先不改，列在 confirm_rows／confirm_detail 給人確認；勾「確認覆蓋」再跑才會改，
+    改的時候 R 欄記下原本的 I／L。
     """
     date_range = f"{start_date or ''}~{end_date or ''}" if (start_date or end_date) else "全部"
     log_execution("財報富邦更新套用規則", area, "開始", f"日期區間：{date_range}")
     try:
         # 區間跨年時（例如 1 月處理 12 月底的明細）各年度的列各自套用在該年財報
         result = merge_year_results([
-            _apply_rules_impl(area, start_date, end_date, year=year, only_unlabeled=only_unlabeled)
+            _apply_rules_impl(area, start_date, end_date, year=year, only_unlabeled=only_unlabeled,
+                              confirm_overwrite=confirm_overwrite)
             for year in statement_years(start_date, end_date)
         ])
     except Exception as exc:
@@ -535,6 +540,8 @@ def apply_rules(area: str, start_date=None, end_date=None, only_unlabeled: bool 
     detail = f"更新 {result['updated_rows']} 格，插入 {result['inserted_rows']} 列"
     if result.get("conflict_rows"):
         detail += f"；規則衝突略過 {result['conflict_rows']} 列：{result.get('diagnostics', '')}"
+    if result.get("confirm_rows"):
+        detail += f"；已標好的列要確認才改 {result['confirm_rows']} 列：{result.get('confirm_detail', '')}"
     log_execution("財報富邦更新套用規則", area, "完成", detail)
     return result
 
@@ -547,17 +554,40 @@ def _conflicting_rules(row: list[object], in_place_rules: list["Rule"]) -> list[
 
 
 def _apply_rules_impl(area: str, start_date=None, end_date=None, year: int | None = None,
-                      only_unlabeled: bool = False) -> dict[str, int]:
+                      only_unlabeled: bool = False, confirm_overwrite: bool = False) -> dict[str, int]:
     rules = [r for r in load_rules() if r.enabled]
     spreadsheet_id, title = resolve_statement_location(area, "富邦更新", year=year)
     values = _read_values(spreadsheet_id, title)
     if len(values) < 2:
         return {"updated_rows": 0, "inserted_rows": 0, "conflict_rows": 0, "diagnostics": ""}
+    return _apply_rules_to_values(values, rules, spreadsheet_id, title, start_date, end_date,
+                                  only_unlabeled, confirm_overwrite, get_sheets_service())
 
-    service = get_sheets_service()
+
+def _labeled_change(row: list[object], in_place_rule, insert_rules) -> str:
+    """已經標好的列，規則會改到什麼（說明文字）；不會改到回傳空字串。"""
+    cur_i, cur_l = str(_cell(row, 9) or "").strip(), str(_cell(row, 12) or "").strip()
+    parts = []
+    if in_place_rule is not None:
+        new_i, new_l = in_place_rule.set_i, in_place_rule.l_value(row)
+        if new_i and new_i != cur_i:
+            parts.append(f"I {cur_i}→{new_i}")
+        if new_l is not None and new_l != cur_l:
+            parts.append(f"L {cur_l}→{new_l}")
+        if in_place_rule.move_complaint_amount or in_place_rule.split_parts or in_place_rule.split_column \
+                or in_place_rule.set_e is not None:
+            parts.append("改金額")
+    if insert_rules:
+        parts.append(f"插入 {len(insert_rules)} 列")
+    return "、".join(parts)
+
+
+def _apply_rules_to_values(values, rules, spreadsheet_id: str, title: str, start_date, end_date,
+                           only_unlabeled: bool, confirm_overwrite: bool, service) -> dict[str, int]:
     value_updates: list[dict[str, object]] = []
     pending_inserts: list[tuple[int, list[list[object]]]] = []
     conflicts: list[str] = []
+    needs_confirm: list[str] = []
 
     for row_idx, row in enumerate(values[1:], start=2):
         if str(_cell(row, COL_Q)).strip():
@@ -592,6 +622,18 @@ def _apply_rules_impl(area: str, start_date=None, end_date=None, year: int | Non
         if clashing:
             conflicts.append(f"第{row_idx}列（{'／'.join(r.name for r in clashing)}）")
             continue
+
+        # 2026-12-03 Jenny：已經標好的列可能是手動調整過的（電費、水費分成兩個月…），規則要改就先問
+        overwrite_note = ""
+        if (in_place_rule is not None or insert_rules) and _row_is_labeled(row):
+            change = _labeled_change(row, in_place_rule, insert_rules)
+            if not change:
+                continue
+            if not confirm_overwrite:
+                needs_confirm.append(f"第{row_idx}列 {change}")
+                continue
+            overwrite_note = (f"（覆蓋前 I={str(_cell(row, 9) or '').strip()}、"
+                              f"L={str(_cell(row, 12) or '').strip()}，已確認）")
 
         # 分攤規則：新版 N 欄填份數（2／6），固定分攤 E 欄；舊版 N=E 仍依欄位代號處理。
         split_targets: list[tuple[str, int | None]] = []
@@ -674,7 +716,7 @@ def _apply_rules_impl(area: str, start_date=None, end_date=None, year: int | Non
                 now_text = datetime.now(TW_TZ).strftime("%Y/%m/%d %H:%M:%S")
                 value_updates.append({"range": f"'{title}'!Q{row_idx}", "values": [[now_text]]})
                 value_updates.append(
-                    {"range": f"'{title}'!R{row_idx}", "values": [["；".join(changes)]]}
+                    {"range": f"'{title}'!R{row_idx}", "values": [["；".join(changes) + overwrite_note]]}
                 )
 
         if insert_rules:
@@ -758,4 +800,6 @@ def _apply_rules_impl(area: str, start_date=None, end_date=None, year: int | Non
         "inserted_rows": inserted_rows,
         "conflict_rows": len(conflicts),
         "diagnostics": "、".join(conflicts[:20]) + ("…" if len(conflicts) > 20 else ""),
+        "confirm_rows": len(needs_confirm),
+        "confirm_detail": "、".join(needs_confirm[:20]) + ("…" if len(needs_confirm) > 20 else ""),
     }
