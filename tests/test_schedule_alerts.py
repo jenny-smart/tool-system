@@ -127,3 +127,22 @@ def test_calendar_record_raises_alert_and_resolves_on_success(monkeypatch):
     assert fake.added and fake.added[0][0] == "notify" and fake.added[0][1] == "【排程異常】寄送日排程結果通知"
     assert "❌ 寄信失敗：SMTP" in fake.added[0][2]
     assert fake.resolved == ["cash_gap"]
+
+
+def test_local_agent_task_failure_raises_alert_and_success_resolves(monkeypatch):
+    """2026-12-04 Jenny：GitHub 只負責排入 Mac，Mac 任務失敗也要提醒；之後成功自動算已處理。"""
+    from tools import local_agent
+
+    calls = []
+    monkeypatch.setattr(alerts, "add", lambda key, title, body, **kw: calls.append(("add", key, title, kw)))
+    monkeypatch.setattr(alerts, "resolve_key", lambda key, **kw: calls.append(("resolve", key)))
+    local_agent._agent_alert("recruit104.weekly_stats", "failed", "執行失敗（exit 2）｜❌ 104 登入頁沒有帶入電子信箱", {})
+    local_agent._agent_alert("recruit104.weekly_stats", "completed", "執行完成", {})
+    local_agent._agent_alert("notify.popup", "failed", "x", {})
+    local_agent._agent_alert("fubon.download", "cancelled", "x", {"area": "台北"})
+    assert calls[0][0] == "add" and calls[0][1] == "agent:recruit104.weekly_stats" and calls[0][3] == {"keep_existing": True}
+    assert calls[1] == ("resolve", "agent:recruit104.weekly_stats") and len(calls) == 2
+    calls.clear()  # 地區各自一筆：台中成功不會把台北的失敗算已處理
+    local_agent._agent_alert("fubon.download", "failed", "x", {"area": "台北"})
+    local_agent._agent_alert("fubon.download", "completed", "ok", {"area": "台中"})
+    assert calls[0][1] == "agent:fubon.download:台北" and calls[1] == ("resolve", "agent:fubon.download:台中")

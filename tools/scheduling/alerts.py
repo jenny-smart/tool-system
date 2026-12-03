@@ -89,12 +89,16 @@ def _queue(alert_id: str, title: str, body: str, queue: Optional[Callable] = Non
 
 
 def add(key: str, title: str, body: str, *, now: Optional[dt.datetime] = None, service=None,
-        spreadsheet_id: str = "", queue: Optional[Callable] = None, log: Callable[[str], None] = print) -> str:
-    """記一筆異常並排入 Mac 跳視窗；同一天同一個功能已有未處理的就更新內容（還沒跳過才再排）。回傳 ID。"""
+        spreadsheet_id: str = "", queue: Optional[Callable] = None, log: Callable[[str], None] = print,
+        keep_existing: bool = False) -> str:
+    """記一筆異常並排入 Mac 跳視窗；同一天同一個功能已有未處理的就更新內容（還沒跳過才再排）。回傳 ID。
+    keep_existing：已有未處理的就不動（功能自己已經寫了更清楚的說明，例如 104 要登入）。"""
     now = now or _now()
     service, spreadsheet_id = _service(service, spreadsheet_id)
     alert_id = f"{now:%Y%m%d}-{key}"
     existing = next((r for r in read_rows(service, spreadsheet_id) if r["ID"] == alert_id), None)
+    if existing and existing["狀態"] == OPEN and keep_existing:
+        return alert_id
     if existing and existing["狀態"] == OPEN:
         _update(service, spreadsheet_id, existing["_row"], {"標題": title, "內容": body})
         if existing["已排入"] == "Y":
