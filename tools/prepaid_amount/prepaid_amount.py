@@ -320,6 +320,12 @@ def run(area: str, year_month: str, on_progress=None) -> str:
         _ensure_prepaid_rows(service, spreadsheet_id)
         _write_area_column(service, spreadsheet_id, area, amounts)
         notify(f"{area}：已寫入「{SHEET_NAME}」分頁", "success")
+        try:  # 2026-12-03 Jenny：現金缺口按月份留紀錄＋最後更新時間
+            from tools.finance_management.cash_gap import record_month
+
+            record_month(service, spreadsheet_id, log=lambda m: notify(m))
+        except Exception as exc:
+            notify(f"⚠️ 現金缺口月份紀錄失敗：{exc}", "warning")
 
         summary = "、".join(f"{label}={amounts[label]:,}" for label in ROW_LABELS)
         _log_execution(area, year_month, "完成", summary)

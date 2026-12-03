@@ -41,6 +41,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
@@ -488,6 +489,76 @@ def keep_previous_values(service, spreadsheet_id: str, results: dict, areas: lis
     return kept
 
 
+HISTORY_SHEET_NAME = "現金缺口紀錄"
+HISTORY_HEADER = ["月份", "項目", "台北", "台中", "桃園", "新竹", "高雄", "ALL", "最後更新"]
+UPDATED_LABEL_CELL, UPDATED_VALUE_CELL = "I1", "I2"
+
+
+def _period_of(date_cell: object) -> str:
+    m = re.match(r"(\d{4})[/-](\d{1,2})", str(date_cell or "").strip())
+    return f"{m.group(1)}{int(m.group(2)):02d}" if m else ""
+
+
+def history_rows(current: list[list[object]], now_text: str) -> tuple[str, list[list[object]]]:
+    """「現金缺口試算」整張（A1:G40）→（月份, 紀錄列）。月份看「日期」那列；每個有名稱的列一列。"""
+    header = [str(v).strip() for v in (current[0] if current else [])]
+    cols = [header.index(a) if a in header else None for a in HISTORY_HEADER[2:8]]
+    period = ""
+    for row in current[1:]:
+        if row and str(row[0]).strip() == "日期":
+            period = next((p for p in (_period_of(v) for v in row[1:]) if p), "")
+            break
+    rows = []
+    for row in current[1:]:
+        label = str(row[0]).strip() if row else ""
+        if not label:
+            continue
+        rows.append([period, label] + [row[c] if c is not None and c < len(row) else "" for c in cols] + [now_text])
+    return period, rows
+
+
+def record_month(service=None, spreadsheet_id: str = "", log=print) -> str:
+    """2026-12-03 Jenny：現金缺口按月份留紀錄（「現金缺口紀錄」分頁，同月份整批更新），並記最後更新時間；
+    「現金缺口試算」本身 I1／I2 也寫最後更新。試算、預收款、藍新帳務寫完都會呼叫。回傳月份。"""
+    from datetime import datetime as _dt
+
+    if service is None:
+        service, spreadsheet_id = get_sheets_service(), get_master_spreadsheet_id()
+    now_text = _dt.now(ZoneInfo("Asia/Taipei")).strftime("%Y/%m/%d %H:%M:%S")
+    current = service.spreadsheets().values().get(
+        spreadsheetId=spreadsheet_id, range=f"'{CASH_GAP_SHEET_NAME}'!A1:G40",
+        valueRenderOption="UNFORMATTED_VALUE", dateTimeRenderOption="FORMATTED_STRING").execute().get("values", [])
+    period, rows = history_rows(current, now_text)
+    service.spreadsheets().values().update(
+        spreadsheetId=spreadsheet_id, range=f"'{CASH_GAP_SHEET_NAME}'!{UPDATED_LABEL_CELL}:{UPDATED_VALUE_CELL}",
+        valueInputOption="RAW", body={"values": [["最後更新"], [now_text]]}).execute()
+    if not period:
+        log("⚠️ 現金缺口試算沒有日期，不記月份紀錄")
+        return ""
+    meta = service.spreadsheets().get(spreadsheetId=spreadsheet_id, fields="sheets.properties.title").execute()
+    if HISTORY_SHEET_NAME not in {x["properties"]["title"] for x in meta.get("sheets", [])}:
+        service.spreadsheets().batchUpdate(spreadsheetId=spreadsheet_id, body={"requests": [
+            {"addSheet": {"properties": {"title": HISTORY_SHEET_NAME, "gridProperties": {"frozenRowCount": 1}}}}]}).execute()
+    old = service.spreadsheets().values().get(
+        spreadsheetId=spreadsheet_id, range=f"'{HISTORY_SHEET_NAME}'!A2:I",
+        valueRenderOption="UNFORMATTED_VALUE", dateTimeRenderOption="FORMATTED_STRING").execute().get("values", [])
+    kept = [r for r in old if r and str(r[0]).strip() and str(r[0]).strip() != period]
+    merged = sorted(kept + rows, key=lambda r: str(r[0]), reverse=True)  # 新月份在上面；同月份照原順序
+    service.spreadsheets().values().clear(spreadsheetId=spreadsheet_id, range=f"'{HISTORY_SHEET_NAME}'!A:I").execute()
+    service.spreadsheets().values().update(
+        spreadsheetId=spreadsheet_id, range=f"'{HISTORY_SHEET_NAME}'!A1",
+        valueInputOption="USER_ENTERED", body={"values": [HISTORY_HEADER] + merged}).execute()
+    log(f"現金缺口紀錄：{period[:4]}/{period[4:]} 已更新（{len(rows)} 項，{now_text}）")
+    return period
+
+
+def record_month_quietly(log=print) -> None:
+    try:
+        record_month(log=log)
+    except Exception as exc:  # 紀錄失敗不影響試算本身
+        log(f"⚠️ 現金缺口月份紀錄失敗：{exc}")
+
+
 def write_cash_gap_sheet(
     as_of: date, areas: list[str] | None = None, on_progress=None
 ) -> dict[str, dict[str, float]]:
@@ -550,5 +621,6 @@ def write_cash_gap_sheet(
         valueInputOption="USER_ENTERED",
         body={"values": rows},
     ).execute()
+    record_month_quietly(log=lambda m: on_progress(m, "info") if on_progress else print(m))
 
     return results

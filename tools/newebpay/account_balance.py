@@ -167,4 +167,11 @@ def write_balances(balances: dict[str, tuple[str, object]], service=None, spread
     if formulas:  # 金額是「=可提領餘額+待撥款」公式
         service.spreadsheets().values().batchUpdate(spreadsheetId=spreadsheet_id, body={
             "valueInputOption": "USER_ENTERED", "data": formulas}).execute()
+    if data or formulas:  # 2026-12-03 Jenny：現金缺口按月份留紀錄＋最後更新時間
+        from tools.finance_management.cash_gap import record_month
+
+        try:
+            record_month(service, spreadsheet_id)
+        except Exception as exc:
+            print(f"⚠️ 現金缺口月份紀錄失敗：{exc}", flush=True)
     return len(balances)
