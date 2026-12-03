@@ -86,6 +86,10 @@ FUNCTIONS: dict[str, tuple[str, object]] = {
     "staff_info": ("scheduled_daily.yml", {"target": "staff_info"}),
     "notify": ("scheduled_daily.yml", {"target": "notify"}),
     "month_end_cleanup": ("scheduled_daily.yml", {"target": "month_end_cleanup"}),
+    # 2026-12-03 Jenny：月底最後一天 19:00 再抓一次訂單、19:20 重寫訂單資料／專員訂單，
+    # 讓當天才改的專員／時數進到「專員訂單」（隔月 1 日的即時試算靠它算上個月最後一天）；要在 22:00 月底清理之前
+    "orders_report_month_end": ("scheduled_daily.yml", {"target": "orders_report"}),
+    "field_orders_month_end": ("scheduled_field.yml", {"target": "field_orders"}),
     "field_all": ("scheduled_field.yml", {"target": "field_all"}),
     "field_roster": ("scheduled_field.yml", {"target": "field_roster"}),
     "field_raise": ("scheduled_field.yml", {"target": "field_raise"}),
@@ -149,6 +153,8 @@ FUNCTIONS: dict[str, tuple[str, object]] = {
     # op-system（業績報表 Streamlit app：op-system.streamlit.app 讀的 dashboard_data）：原本是 op-system 自己的 GitHub cron，
     # 2026-11-17 Jenny：併到這裡的「排程設定」。時間要是 10 分鐘的倍數，原 08:07／18:07／00:15 改成 08:10／18:10／00:20。
     "op_performance_report": ("jenny-smart/op-system:performance-report.yml", {}),
+    # 2026-12-03 Jenny：salary-system 即時試算（台北），原本是 salary-system 自己的 GitHub cron（常延遲數小時）
+    "salary_live_estimate": ("jenny-smart/salary-system:live-estimate.yml", {}),
     # 月排程
     "half_month_orders_1": ("scheduled_monthly.yml",
                             lambda w: {"target": "half_month_orders_1", "period": w.strftime("%Y%m") + "-1"}),
@@ -276,6 +282,10 @@ DEFAULT_ROWS: list[list] = [
      "盤點後等確認：只建提醒；改成盤點後自動排入會直接排給 Mac Agent"],
     [True, "fubon_pending_check", "【整合執行】富邦內部請款盤點", "10:30", "每週", "二,五", "照跑", MODE_CONFIRM,
      "請款記錄／工具包押金退款／清潔用品採購"],
+    [True, "orders_report_month_end", "訂單資料（月底補抓）", "19:00", "每月", "月底", "照跑", MODE_DIRECT,
+     "月底最後一天當天才改的專員／時數；要在 22:00 月底清理之前"],
+    [True, "field_orders_month_end", "外場訂單／專員訂單（月底補寫）", "19:20", "每月", "月底", "照跑", MODE_DIRECT,
+     "用 19:00 的訂單重寫訂單資料與專員訂單；隔月 1 日的專員訂單從這份補上個月"],
     [True, "month_end_cleanup", "月底清空日排程來源資料夾", "22:00", "每月", "月底", "照跑", MODE_DIRECT, ""],
     [True, "half_month_orders_1", "上半月訂單", "12:00", "每月", "15", "照跑", MODE_DIRECT, ""],
     [True, "half_month_orders_2", "下半月訂單", "12:00", "每月", "月底", "照跑", MODE_DIRECT, ""],
@@ -347,6 +357,10 @@ DEFAULT_ROWS: list[list] = [
     # 2026-11-09 Jenny：時間統一改成 10:00（原 GAS 是 10:00；17:10 是殘留的舊觸發器）。
     [False, "salary_create_period", "【薪資】建立期別資料夾與檔案（五區，不含新北）", "10:00", "每月", "10,25", "照跑",
      MODE_DIRECT, "程式在 salary-system（scheduler.yml）；期別＝執行日的半月（10 日→-1、25 日→-2）"],
+    # 預設不啟用：salary-system 合併 scheduled_slot 版 live-estimate.yml（PR #123）後勾選啟用，
+    # 再在 salary-system 設 repository variable EXTERNAL_SCHEDULER_ENABLED=true，讓它自己的 cron 略過。
+    [False, "salary_live_estimate", "【薪資】即時試算（台北）", "02:40", "每日", "", "照跑", MODE_DIRECT,
+     "程式在 salary-system（live-estimate.yml）；接在 02:10 專員訂單之後，結算到前一天"],
     # op-system：2026-11-17 Jenny，業績報表 app（op-system.streamlit.app）的更新排程改由這裡派送（原 op-system 自己的 cron 08:07／18:07／00:15）。
     # 預設不啟用：tool-system 設好 OP_SYSTEM_DISPATCH_TOKEN、op-system 合併 scheduled_slot 版 performance-report.yml 後勾選啟用，
     # 再把 repository variable EXTERNAL_SCHEDULER_ENABLED=true 設在 op-system，讓它自己的 cron 略過（避免同一時段跑兩次）。
