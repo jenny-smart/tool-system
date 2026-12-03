@@ -394,7 +394,7 @@ def _run_file(until: date, cdp_url: str, dry_run: bool = False, log: Callable[[s
     return {"written": len(written_total), "spreadsheet_id": spreadsheet_id}
 
 
-ALERT_KEY = "recruit_104_weekly"
+ALERT_KEY = "agent:recruit104.weekly_stats"  # 跟本機 Agent 任務失敗提醒同一筆（tools/local_agent.py）
 
 
 def notify_login(reason: str = "") -> None:

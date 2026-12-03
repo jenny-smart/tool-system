@@ -1034,6 +1034,28 @@ def _unified_task_log(task: dict[str, str], status: str, message: str, log_text:
                       area=params.get("area") or "", period=period, target=task.get("task_id", ""),
                       source_file=action,
                       status=status, message=message, operator=task.get("created_by", ""))
+    _agent_alert(action, status, message, params)
+
+
+def _agent_alert(action: str, status: str, message: str, params: dict) -> None:
+    """2026-12-04 Jenny：本機 Agent 任務失敗也要提醒（GitHub 排程只負責排入，所以 GitHub 那邊永遠顯示成功）。
+    失敗 → 排程異常提醒（Mac 視窗有〔已處理〕、沒處理每小時再跳）；同一個任務之後成功 → 自動算已處理。"""
+    if action == "notify.popup" or status not in ("failed", "completed"):
+        return
+    try:
+        from tools.scheduling import alerts
+
+        key = f"agent:{action}"
+        if status == "completed":
+            alerts.resolve_key(key)
+            return
+        label = ACTION_LABELS.get(action, action)
+        area = f"（{params['area']}）" if params.get("area") else ""
+        alerts.add(key, f"【本機Agent失敗】{label}{area}",
+                   f"{message}\n\n處理：看 Tools App 本機 Agent 任務 Log，修正後重新執行；重跑成功會自動算已處理。",
+                   keep_existing=True)
+    except Exception as exc:
+        print(f"⚠️ 本機 Agent 失敗提醒建立失敗：{exc}", flush=True)
 
 
 def run_task(task: dict[str, str], *, service: Any, spreadsheet_id: str) -> int:
