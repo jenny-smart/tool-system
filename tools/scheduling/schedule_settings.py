@@ -102,7 +102,8 @@ FUNCTIONS: dict[str, tuple[str, object]] = {
     # 2026-11-26 Jenny：104 每週數據 → 台北名冊 104統計副表／104統計表（排入 Mac，Agent Chrome 要登入 104）
     "recruit_104_weekly": ("scheduled_recruit_104.yml", {}),
     "gmail_401": ("Scheduled_gmail_401.yml", {}),
-    "atm_unpaid": ("scheduled_atm_unpaid.yml", {}),
+    # 2026-12-03 Jenny：ATM 待付款改在 order-system 跑（tool-system 這份是 10/29 舊版，N/O 沒填 清潔／服務費用）
+    "atm_unpaid": ("jenny-smart/order-system:atm-unpaid-schedule.yml", {}),
     "atm_match_reconcile": ("jenny-smart/order-system:atm-match-reconcile-schedule.yml", {}),
     # 清潔異動／富邦請款
     "change_order_check": ("scheduled_change_order_check.yml", {"target": "check"}),
@@ -218,7 +219,7 @@ DEFAULT_ROWS: list[list] = [
     [True, "fubon_statement", "富邦明細下載（排入 Mac）", "08:00,11:00,16:30", "每日", "", "照跑", MODE_QUEUE,
      "11:00、16:30 例假日由程式略過"],
     [False, "atm_unpaid", "ATM 待付款清單同步（台北／台中）", "06:00~23:00 每30分鐘", "每日", "", "略過", MODE_DIRECT,
-     "取代 Mac 的 ATM 本機排程：先移除 Mac launchd 再勾選啟用，避免兩邊同時貼上"],
+     "程式在 order-system（atm-unpaid-schedule.yml）；取代 Mac 的 ATM 本機排程：先移除 Mac launchd 再勾選啟用，避免兩邊同時貼上"],
     # 2026-11-06 Jenny：每日 08:10 跑 ATM 對帳 ② 配對銀行明細＋③ 更新系統對帳
     [True, "atm_match_reconcile", "ATM 對帳 ② 配對銀行明細＋③ 更新系統對帳（台北／台中）", "08:10", "每日", "", "照跑",
      MODE_DIRECT, "程式在 order-system（atm-match-reconcile-schedule.yml）；③ 只處理 T 欄「已配對」且 11/6 後入帳的列"],

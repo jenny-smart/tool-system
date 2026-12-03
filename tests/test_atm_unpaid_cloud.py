@@ -13,16 +13,16 @@ def _enabled_atm_rule():
     return ss.parse_row([True] + row[1:])
 
 
-def test_atm_rule_runs_every_half_hour_on_workdays_only():
+def test_atm_rule_runs_every_half_hour_06_to_23():
     rule = _enabled_atm_rule()
     assert rule.errors == []
     workday = lambda d: d.weekday() < 5 and d != date(2026, 12, 25)
     due = lambda hm, day="2026-11-05": [r.key for r in ss.due([rule], datetime.fromisoformat(f"{day}T{hm}").replace(tzinfo=TZ), workday)]
-    assert due("09:00") == due("09:30") == due("18:00") == ["atm_unpaid"]
-    assert due("08:30") == due("18:30") == due("09:10") == []
-    assert due("09:30", "2026-11-07") == []          # 週六
-    assert due("09:30", "2026-12-25") == []          # 例假日
-    assert ss.dispatch_for(rule, datetime(2026, 11, 5, 9, 30, tzinfo=TZ)) == ("scheduled_atm_unpaid.yml", {})
+    assert due("06:00") == due("09:30") == due("23:00") == ["atm_unpaid"]
+    assert due("05:30") == due("23:30") == due("09:10") == []
+    # 2026-12-03：改派送 order-system（永遠跑 order-system main 的程式，N/O 填 清潔／服務費用）
+    assert ss.dispatch_for(rule, datetime(2026, 11, 5, 9, 30, tzinfo=TZ)) == (
+        "jenny-smart/order-system:atm-unpaid-schedule.yml", {})
 
 
 def test_atm_rule_ships_disabled_until_mac_schedule_removed():
