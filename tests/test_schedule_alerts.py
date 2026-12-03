@@ -142,3 +142,7 @@ def test_local_agent_task_failure_raises_alert_and_success_resolves(monkeypatch)
     local_agent._agent_alert("fubon.download", "cancelled", "x", {"area": "台北"})
     assert calls[0][0] == "add" and calls[0][1] == "agent:recruit104.weekly_stats" and calls[0][3] == {"keep_existing": True}
     assert calls[1] == ("resolve", "agent:recruit104.weekly_stats") and len(calls) == 2
+    calls.clear()  # 地區各自一筆：台中成功不會把台北的失敗算已處理
+    local_agent._agent_alert("fubon.download", "failed", "x", {"area": "台北"})
+    local_agent._agent_alert("fubon.download", "completed", "ok", {"area": "台中"})
+    assert calls[0][1] == "agent:fubon.download:台北" and calls[1] == ("resolve", "agent:fubon.download:台中")

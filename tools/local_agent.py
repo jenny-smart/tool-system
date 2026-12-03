@@ -1045,7 +1045,8 @@ def _agent_alert(action: str, status: str, message: str, params: dict) -> None:
     try:
         from tools.scheduling import alerts
 
-        key = f"agent:{action}"
+        # 每個地區各自一筆（富邦明細每區一個任務）：別區成功不能把這區的失敗算已處理
+        key = f"agent:{action}" + (f":{params['area']}" if params.get("area") else "")
         if status == "completed":
             alerts.resolve_key(key)
             return
