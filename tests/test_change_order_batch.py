@@ -956,3 +956,11 @@ def test_every_row_checks_k_note():
     done = plan(B="已退款", K="", R="信用卡", S="1000", AC="2026/10/22")
     assert sum("K" in m for m in done["missing"]) == 1
     assert batch.MISSING_K not in plan(B="待收款", N="800", R="ATM")["missing"]
+
+
+def test_formula_fixes_fill_blank_k_only():
+    """2026-12 Jenny：K 空白套公式，人工手 KEY 的維持；不處理狀態、無訂單、起算日前不補。"""
+    values = [["header"], row(B="待收款", K=""), row(B="待收款", K="手打備註"),
+              row(B="異動不處理", K=""), row(B="待收款", K="", G=""), row(B="待收款", K="", E="2026/10/15")]
+    assert batch.formula_fixes(values) == [
+        {"range": "K2", "values": [['=TEXT(E2,"YYYY/MM/DD")&" "&G2&" "&C2&"--"&J2']]}]

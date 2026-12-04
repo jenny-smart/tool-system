@@ -58,9 +58,9 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
             st.session_state[STATE_KEY] = items
         reset_select_all("change_order_batch")
     # 2026-12 Jenny：不要預覽，直接補資料（後台：ATM／信用卡收款與退款時間、加收發票、折讓單號碼、改開發票；
-    # ATM 工作表回填 M／AC；補 T／Z 公式；ATM 待收款／待退款同步 ATM 工作表）。每日 07:50 排程也會跑
+    # ATM 工作表回填 M／AC；補 K／T／Z 公式；ATM 待收款／待退款同步 ATM 工作表）。每日 07:50 排程也會跑
     if c_fill.button("🧩 清潔異動補資料", key="change_order_fill_run", use_container_width=True,
-                     help="自檸檬後台補齊空白格（P／Q 除外）、依 ATM 工作表回填收款／退款時間、補 T／Z 公式、"
+                     help="自檸檬後台補齊空白格（P／Q 除外）、依 ATM 工作表回填收款／退款時間、補 K／T／Z 公式、"
                           "ATM 待退款／待收款同步 ATM 工作表"):
         items = _run_with_progress("清潔異動補資料",
                                    lambda fill_log, progress: batch.fill_and_sync(regions, log=fill_log, progress=progress), log)
@@ -174,7 +174,7 @@ def _run_with_progress(title: str, run: Callable, log: Callable[[str], None]):
         status.update(label=f"{title}失敗：{exc}", state="error", expanded=True)
         return None
     written = [line for line in lines if "已自檸檬後台補齊" in line or "已依 ATM 工作表回填" in line
-               or "已同步 ATM 工作表" in line or "已補 T／Z 公式" in line]
+               or "已同步 ATM 工作表" in line or "已補 K／T／Z 公式" in line]
     errors = [line for line in lines if line.startswith(("⚠️", "❌"))]
     if not written:
         status.write("沒有需要補的資料")

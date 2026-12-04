@@ -482,17 +482,24 @@ def _plan_row(region: str, row_no: int, row: list) -> Optional[dict[str, Any]]:
     return item
 
 
+K_FORMULA = '=TEXT(E{n},"YYYY/MM/DD")&" "&G{n}&" "&C{n}&"--"&J{n}'
+
+
 def formula_fixes(values: list[list], z_formulas: Optional[list[list]] = None) -> list[dict[str, Any]]:
-    """待退款／VIP待退券列補公式：
+    """補公式（只補空白格，手打的不動）：
+    - K 備註（2026-12 Jenny，所有狀態）：K 空白才帶 =TEXT(E,"YYYY/MM/DD")&" "&G&" "&C&"--"&J；人工手 KEY 的維持
+    待退款／VIP待退券列另補：
     - Z 未稅金額：只要不是公式（空白或手打數字）就帶 =S{n}/1.05（2026-11 Jenny，S 還沒填也先帶）
     - T 匯款金額：S 有值且 T 空白才補
     z_formulas：Z 欄以公式讀出的值（ws.get("Z1:Z", value_render_option="FORMULA")）；沒給時只補空白格。"""
     updates = []
     for row_no, row in enumerate(values[1:], start=2):
-        if _cell(row, "B") not in REFUND_STATUSES:
-            continue
         reg_date = parse_reg_date(_cell(row, "E"))
-        if reg_date is None or reg_date < CUTOFF:
+        if reg_date is None or reg_date < CUTOFF or not _cell(row, "G"):
+            continue
+        if _cell(row, "B") not in IGNORED_STATUSES and not _cell(row, "K"):
+            updates.append({"range": f"K{row_no}", "values": [[K_FORMULA.format(n=row_no)]]})
+        if _cell(row, "B") not in REFUND_STATUSES:
             continue
         if z_formulas is not None:
             z = z_formulas[row_no - 1] if row_no - 1 < len(z_formulas) else []
@@ -882,7 +889,7 @@ def sync_atm_sheet(region: str, values: list[list], log: Callable[[str], None] =
 def scan_region(region: str, fix_formulas: bool = True, log: Callable[[str], None] = print,
                 fill_backend: bool = True, sync_atm: bool = True, dry_run: bool = False,
                 progress: Optional[Callable[[str], None]] = None) -> list[dict]:
-    """dry_run：只預覽會補的資料／會新增的 ATM 列，不寫入任何試算表（也不補 T／Z 公式）。
+    """dry_run：只預覽會補的資料／會新增的 ATM 列，不寫入任何試算表（也不補 K／T／Z 公式）。
     progress：執行中步驟（給畫面顯示進度；不進排程紀錄）。"""
     step = progress or (lambda _text: None)
     step(f"【{region}】讀取清潔異動…")
@@ -898,7 +905,7 @@ def scan_region(region: str, fix_formulas: bool = True, log: Callable[[str], Non
         except Exception as exc:
             log(f"⚠️ 【{region}】自檸檬後台補齊失敗：{_error_text(exc)}")
     if fix_formulas:
-        step(f"【{region}】補 T／Z 公式…")
+        step(f"【{region}】補 K／T／Z 公式…")
         try:
             z_formulas = ws.get("Z1:Z", value_render_option="FORMULA")
         except Exception:
@@ -906,7 +913,9 @@ def scan_region(region: str, fix_formulas: bool = True, log: Callable[[str], Non
         updates = formula_fixes(values, z_formulas)
         if updates:
             ws.batch_update(updates, value_input_option="USER_ENTERED")
-            log(f"【{region}】已補 T／Z 公式 {len(updates)} 格")
+            k_rows = [u["range"][1:] for u in updates if u["range"].startswith("K")]
+            log(f"【{region}】已補 K／T／Z 公式 {len(updates)} 格"
+                + (f"（K 欄：第 {'、'.join(k_rows)} 列）" if k_rows else ""))
             values = ws.get_all_values()
     if sync_atm:
         step(f"【{region}】依 ATM 工作表回填收款／退款時間、同步 ATM 工作表…")
@@ -930,7 +939,7 @@ def scan_region(region: str, fix_formulas: bool = True, log: Callable[[str], Non
 def scan(regions=None, fix_formulas: bool = True, log: Callable[[str], None] = print,
          fill_backend: bool = True, sync_atm: bool = True,
          progress: Optional[Callable[[str], None]] = None) -> list[dict]:
-    """盤點：每區先補資料（後台、T／Z 公式、ATM 工作表回填及同步），再列出各列狀態。"""
+    """盤點：每區先補資料（後台、K／T／Z 公式、ATM 工作表回填及同步），再列出各列狀態。"""
     items = []
     regions = list(regions or REGIONS)
     for index, region in enumerate(regions, start=1):
@@ -1335,7 +1344,7 @@ def scheduled_scan(log: Callable[[str], None] = print) -> int:
 
 def fill_and_sync(regions=None, log: Callable[[str], None] = print, dry_run: bool = False,
                   progress: Optional[Callable[[str], None]] = None) -> list[dict]:
-    """【整合執行】清潔異動「補齊＋同步 ATM」按鈕（2026-11-12 Jenny）：自後台補齊＋補 T／Z 公式＋同步 ATM 工作表；
+    """【整合執行】清潔異動「補齊＋同步 ATM」按鈕（2026-11-12 Jenny）：自後台補齊＋補 K／T／Z 公式＋同步 ATM 工作表；
     dry_run 只列出會補的內容／會新增的 ATM 列，不寫入。回傳盤點結果（給畫面顯示仍未備妥的列）。"""
     items = []
     regions = list(regions or REGIONS)
@@ -1354,7 +1363,7 @@ def fill_and_sync(regions=None, log: Callable[[str], None] = print, dry_run: boo
 
 def scheduled_fill(regions=None, log: Callable[[str], None] = print) -> int:
     """排程（排程設定 change_order_fill，2026-11-12 Jenny）：只做盤點前置——自檸檬後台補齊缺資料、
-    補 T／Z 公式、ATM 待退款／待收款同步 ATM 工作表；不建提醒、不排 Agent、不回寫系統。
+    補 K／T／Z 公式、ATM 待退款／待收款同步 ATM 工作表；不建提醒、不排 Agent、不回寫系統。
     排在 08:10 ATM 對帳前，讓新同步的 ATM 待配對列當天早上就能配對。"""
     items = scan(regions, log=log)
     missing = [i for i in items if i["missing"]]
