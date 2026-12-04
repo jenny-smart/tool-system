@@ -214,7 +214,7 @@ DEFAULT_CONFIG = {
             "enabled": True,
         },
         {
-            "name": "內勤薪資管理",
+            "name": "薪資系統",  # 2026-12-04 Jenny：原「內勤薪資管理」，分【內勤】【承攬專員】兩組
             "type": "staff_payroll",
             "enabled": True,
         },
@@ -1383,7 +1383,7 @@ def get_system_type_label(system_type: str) -> str:
         "invoice_center": "發票中心",
         "finance_management": "財務管理",
         "orders_memo_system": "訂單系統",
-        "staff_payroll": "內勤薪資管理",
+        "staff_payroll": "薪資系統",
         "new_year_rollover": "生成新年度",
     }
     return mapping.get(system_type, system_type or "未設定")
@@ -3960,6 +3960,34 @@ FINANCE_TASKS = [
     {"name": "【儲值金】套用公式", "handler": run_vip_apply_formulas, "enabled": True},
 ]
 
+LIVE_ESTIMATE_FUNCTION = "【承攬專員】即時試算（每日）"
+LIVE_ESTIMATE_REPO, LIVE_ESTIMATE_WORKFLOW = "jenny-smart/salary-system", "live-estimate.yml"
+
+
+def staff_payroll_function(name: str) -> str:
+    """選單顯示「【內勤】內勤結算」，執行時用「內勤結算」。"""
+    return name.split("】", 1)[1] if name and name.startswith("【") and "】" in name else (name or "")
+
+
+def dispatch_live_estimate(regions: list[str], day: str = "") -> str:
+    """派送 salary-system「即時試算」workflow（跟每天排程同一支程式；本月調薪資料還沒建會先用上個月並標暫用）。"""
+    import requests
+
+    token = next((get_secret_text(k).strip() or os.getenv(k, "").strip()
+                  for k in ("SALARY_SYSTEM_DISPATCH_TOKEN", "GITHUB_ACTIONS_TOKEN", "GH_TOKEN")
+                  if get_secret_text(k).strip() or os.getenv(k, "").strip()), "")
+    if not token:
+        raise RuntimeError("尚未設定 SALARY_SYSTEM_DISPATCH_TOKEN（可啟動 salary-system Actions 的 GitHub Token）")
+    r = requests.post(f"https://api.github.com/repos/{LIVE_ESTIMATE_REPO}/actions/workflows/{LIVE_ESTIMATE_WORKFLOW}/dispatches",
+                      headers={"Accept": "application/vnd.github+json", "Authorization": f"Bearer {token}",
+                               "X-GitHub-Api-Version": "2022-11-28"},
+                      json={"ref": "main", "inputs": {"region": ",".join(regions), "date": day}}, timeout=30)
+    if r.status_code >= 300:
+        raise RuntimeError(f"派送即時試算失敗：HTTP {r.status_code} {r.text[:200]}")
+    return (f"已啟動即時試算（{'、'.join(regions)}，{day or '今天'}，結算到前一天）；約 1～2 分鐘後看 LemonSalarySystem"
+            f"「即時試算-地區」分頁，或 GitHub：https://github.com/{LIVE_ESTIMATE_REPO}/actions/workflows/{LIVE_ESTIMATE_WORKFLOW}")
+
+
 SYSTEM_FUNCTIONS_BY_TYPE = {
     # orders_memo_system 不用這份清單：功能選單直接沿用 orders-system 原生的
     # 分類選單（見下方 system_type == "orders_memo_system" 分支），避免跟
@@ -4041,12 +4069,14 @@ SYSTEM_FUNCTIONS_BY_TYPE = {
     # 2026-12-02 Jenny：下拉選單不顯示【財報】、【儲值金】分組（程式保留，整合執行照樣呼叫）
     "finance_management": [task["name"] for task in FINANCE_TASKS
                            if not task["name"].startswith(HIDDEN_FINANCE_PREFIXES)],
+    # 2026-12-04 Jenny：薪資系統分兩組；選單依【分類】分組（執行時去掉【…】前綴，見 staff_payroll 執行區）
     "staff_payroll": [
-        "內勤結算",
-        "內勤PDF產出",
-        "內勤薪資單通知信",
-        "內勤薪資單寄信",
-        "內勤元大帳戶",
+        "【內勤】內勤結算",
+        "【內勤】內勤PDF產出",
+        "【內勤】內勤薪資單通知信",
+        "【內勤】內勤薪資單寄信",
+        "【內勤】內勤元大帳戶",
+        LIVE_ESTIMATE_FUNCTION,
     ],
     "new_year_rollover": list(NEW_YEAR_FUNCTION_ROWS) + [NEW_YEAR_CONSOLE_FUNCTION, YEAR_ROOT_CHECK_FUNCTION],
 }
@@ -4391,7 +4421,7 @@ with func_col:
         # 訂單系統改用下方 orders-system 原生的分類選單，這裡不用再選一次。
         st.caption("👇 請在下方選單選擇功能")
         selected_function = None
-    elif system_type == "finance_management":
+    elif system_type in ("finance_management", "staff_payroll"):
         # 財務管理項目多，依名稱的「【分類】」前綴自動分組，組間插入不可選
         # 的分類標題列，選單看起來比較好找。
         _finance_display_options, _finance_headers = _grouped_select_options(functions_for_system(selected_system))
@@ -5683,6 +5713,14 @@ with date_col:
                 "已產生過要換金額重貼，請勾「只整理已存在檔案」。"
             )
 
+    elif system_type == "staff_payroll" and selected_function == LIVE_ESTIMATE_FUNCTION:
+        st.markdown('<div class="field-label">📆 試算日期</div>', unsafe_allow_html=True)
+        live_estimate_day = st.date_input("試算日期", value=datetime.now(TW_TZ).date(), label_visibility="collapsed",
+                                          key="live_estimate_day")
+        period = live_estimate_day.strftime("%Y-%m-%d")
+        st.caption("跟每天排程同一支程式（salary-system）：結算到試算日期的前一天，寫進 LemonSalarySystem「即時試算-地區」。"
+                   "本月調薪資料還沒建（每月 15 日才建）會先用上個月的單價，提醒欄標「單價暫用…不是正式結果」。")
+
     elif system_type == "staff_payroll":
         st.markdown('<div class="field-label">📆 年月（YYYYMM）</div>', unsafe_allow_html=True)
         period = st.text_input(
@@ -5692,7 +5730,7 @@ with date_col:
             label_visibility="collapsed",
             key="staff_payroll_period",
         )
-        if selected_function == "內勤薪資單寄信":
+        if staff_payroll_function(selected_function) == "內勤薪資單寄信":
             st.caption(
                 "用 Gmail 寄出「YYYY內勤薪資名冊》YYYYMM」分頁 F 欄（發送時間）空白的列，已寄過的不重寄。"
                 "寄出前會逐列核對 Email、主旨、連結檔名都是 B 欄同一人、本月、該地區，任何一列不符就整批不寄。"
@@ -6883,7 +6921,17 @@ if run_clicked:
                 add_log(traceback.format_exc(), "error")
         st.rerun()
 
+    if system_type == "staff_payroll" and selected_function == LIVE_ESTIMATE_FUNCTION:
+        live_areas = list(STAFF_PAYROLL_AREAS) if selected_area_value == "全區" else [selected_area_value]
+        add_log(f"開始執行：{system_name} / {selected_function} / {period} / {'、'.join(live_areas)}")
+        try:
+            add_log(dispatch_live_estimate(live_areas, period), "success")
+        except Exception as e:
+            add_log(f"執行失敗：{e}", "error")
+        st.rerun()
+
     if system_type == "staff_payroll":
+        selected_function = staff_payroll_function(selected_function)  # 【內勤】內勤結算 → 內勤結算
         ym = (period or "").strip()
         if not re.fullmatch(r"\d{6}", ym):
             add_log("請輸入正確年月，格式：YYYYMM", "error")
