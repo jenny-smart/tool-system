@@ -514,7 +514,9 @@ def _change_order():
 # ============================================================
 FILL_STATUSES = REFUND_STATUSES | STORED_VALUE_STATUSES | {"待收款", "待處理發票"}
 INVOICE_NO_RE = re.compile(r"[A-Z]{2}\d{8}")
-FILL_LETTERS = ("D", "F", "H", "I", "J", "M", "N", "R", "S", "X", "Y")
+FILL_LETTERS = ("D", "F", "H", "I", "J", "M", "N", "O", "R", "S", "X", "Y", "AA", "AB", "AC")
+# 2026-12 Jenny：後台加收已收款／退款已完成時，一併補收款時間、加收發票、退款時間、折讓單號碼（不分 ATM／信用卡）
+REFUND_DONE_VALUES = {"2", "3"}  # 後台 isRefund：2＝已部份退款、3＝已全額退款
 
 
 def _fill_due(row: list) -> bool:
@@ -538,7 +540,11 @@ def _wanted(row: list) -> set[str]:
     if status in ("待收款", "待扣儲值金"):
         letters.add("N")
     if status == "待收款":
-        letters |= {"M", "R"}
+        letters |= {"M", "R", "O", "AA"}
+    if status in REFUND_STATUSES:
+        letters |= {"AB", "AC"}
+    if status == "待處理發票" and detail in TRIPLICATE_DETAILS and _cell(row, "X"):
+        letters.add("O")  # 改開的新發票（後台發票號碼已換成和 X 不同的新號碼）
     if status == "待處理發票" and detail == "車馬費發票":
         letters.add("J")
     return {letter for letter in letters if not _cell(row, letter)}
@@ -546,7 +552,9 @@ def _wanted(row: list) -> set[str]:
 
 def _needs_purchase_state(row: list, letters: set[str]) -> bool:
     """S／N／M（及待收款的 R 加收金流）要讀訂單編輯頁；其他欄位訂單列表就有。"""
-    return bool(letters & {"M", "N", "S"} or ("R" in letters and _cell(row, "B") == "待收款"))
+    status = _cell(row, "B")
+    return bool(letters & {"M", "N", "S", "AA", "AB", "AC"} or ("R" in letters and status == "待收款")
+                or ("O" in letters and status == "待收款"))
 
 
 def _sheet_date(value: str) -> str:
@@ -576,6 +584,7 @@ def backend_fill_values(row: list, order: Optional[dict], state: Optional[dict],
         "I": service_text,
     }
     invoice_no = str(order.get("invoice_no") or "").strip().upper()
+    original = _cell(row, "X").upper()
     if INVOICE_NO_RE.fullmatch(invoice_no):  # 只認標準發票號碼，避免寫入「儲值金」等文字
         found["X"] = invoice_no
         found["Y"] = "三聯" if order.get("carrier_type") == "三聯式" else "二聯"
@@ -599,6 +608,20 @@ def backend_fill_values(row: list, order: Optional[dict], state: Optional[dict],
         if str(state.get("isCharge") or "") == "2":
             found["M"] = _sheet_date(state.get("chargeDate"))
         found["R"] = str(state.get("chargePayment") or "").strip()
+        charge_invoice = str(state.get("chargeInvoice") or "").strip().upper()
+        if INVOICE_NO_RE.fullmatch(charge_invoice) and charge_invoice != original:
+            found["O"] = charge_invoice
+            found["AA"] = _sheet_date(state.get("chargeInvoiceDate"))
+    if status in REFUND_STATUSES and str(state.get("isRefund") or "") in REFUND_DONE_VALUES:
+        # 後台已標記退款完成（ATM／信用卡皆同）才補退款時間，避免把待退款當已退款
+        found["AC"] = _sheet_date(state.get("refundDate"))
+    if status in REFUND_STATUSES:
+        refund_no = str(state.get("refundNumber") or "").strip().upper()
+        if INVOICE_NO_RE.fullmatch(refund_no) and refund_no != original:
+            found["AB"] = refund_no
+    if status == "待處理發票" and _cell(row, "C") in TRIPLICATE_DETAILS and original \
+            and INVOICE_NO_RE.fullmatch(invoice_no) and invoice_no != original:
+        found["O"] = invoice_no  # 後台發票已換成新號碼＝已改開
     if status == "待處理發票":
         fare = _money(order.get("travel_fee"))
         if fare and fare > 0:
@@ -1318,8 +1341,8 @@ def scheduled_fill(regions=None, log: Callable[[str], None] = print) -> int:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="清潔異動整合執行：逐區依序執行／回寫系統")
-    parser.add_argument("command", choices=["sync", "run", "scan", "preview", "fill"],
-                        help="preview：試跑盤點（自後台補齊、同步 ATM 工作表），只列出結果不寫入")
+    parser.add_argument("command", choices=["sync", "run", "scan", "fill"],
+                        help="fill：清潔異動補資料（後台／ATM 工作表回填空白格、補公式、同步 ATM 工作表），直接寫入")
     parser.add_argument("--regions", default=",".join(REGIONS))
     parser.add_argument("--rows", default="", help='JSON：{"台北": [238, 389]}，只回寫這些列')
     parser.add_argument("--plan", default="", help="run 用：build_plan 產生的 JSON")
@@ -1328,15 +1351,6 @@ def main(argv=None) -> int:
     if args.command == "fill":
         regions = [r for r in args.regions.split(",") if r]
         return scheduled_fill(regions, log=lambda text: print(text, flush=True))
-    if args.command == "preview":
-        log = lambda text: print(text, flush=True)  # noqa: E731
-        for region in [r for r in args.regions.split(",") if r]:
-            log(f"===== 【{region}】預覽 =====")
-            try:
-                scan_region(region, log=log, dry_run=True)
-            except Exception as exc:
-                log(f"❌ 【{region}】讀取清潔異動失敗：{exc}")
-        return 0
     if args.command == "scan":
         return scheduled_scan(log=lambda text: print(text, flush=True))
     if args.command == "run":

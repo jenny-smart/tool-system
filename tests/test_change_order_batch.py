@@ -663,6 +663,27 @@ def test_backend_fill_charge_row_needs_paid_flag_for_m():
     assert fare == {"J": "車馬費 $300", "X": "AB12345678", "Y": "二聯"}
 
 
+def test_backend_fill_paid_refunded_invoice_from_backend():
+    """2026-12 Jenny：不分 ATM／信用卡，後台已收款／已退款就補 M／AC，加收發票補 O／AA，折讓單號碼補 AB。"""
+    base = dict(D="x", F="x", H="x", I="x", R="信用卡")
+    charge = batch.backend_fill_values(row(B="待收款", N="800", **base), {**ORDER, "payway": "信用卡"},
+                                       {"isCharge": "2", "chargeDate": "2026-12-04", "chargeInvoice": "hr60354613",
+                                        "chargeInvoiceDate": "2026-12-04"})
+    assert charge == {"M": "2026/12/04", "O": "HR60354613", "AA": "2026/12/04"}
+    # 加收發票和原發票相同（不是新開的）不補
+    assert batch.backend_fill_values(row(B="待收款", N="800", X="HR60354613", **base), ORDER,
+                                     {"isCharge": "1", "chargeInvoice": "HR60354613"}) == {}
+    refund = dict(B="待退款", S="1000", X="AB12345678", Y="二聯", **base)
+    assert batch.backend_fill_values(row(**refund), ORDER, {"isRefund": "1", "refundDate": "2026-12-03"}) == {}
+    done = batch.backend_fill_values(row(**refund), ORDER, {"isRefund": "3", "refundDate": "2026-12-03",
+                                                            "refundNumber": "HR60355265"})
+    assert done == {"AB": "HR60355265", "AC": "2026/12/03"}
+    # 二聯改三聯：後台發票已換成新號碼 → 補 O；還是原號碼不補
+    tri = dict(B="待處理發票", C="異動發票", X="AB12345678", Y="二聯", D="x", F="x", H="x", I="x")
+    assert batch.backend_fill_values(row(**tri), {**ORDER, "invoice_no": "CD87654321"}, {}) == {"O": "CD87654321"}
+    assert batch.backend_fill_values(row(**tri), ORDER, {}) == {}
+
+
 def test_fill_due_only_pending_rows_after_cutoff():
     assert batch._fill_due(row(B="待退款"))
     assert not batch._fill_due(row(B="已退款"))
