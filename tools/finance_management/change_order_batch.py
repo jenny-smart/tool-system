@@ -741,6 +741,65 @@ def new_atm_rows(candidates: list[dict], atm_values: list[list]) -> list[dict]:
     return result
 
 
+ATM_CHANGE_FEES = {"charge": ("異動費", "工具組"), "refund": ("退款",)}
+
+
+def atm_paid_fills(values: list[list], atm_values: list[list]) -> list[dict]:
+    """2026-12 Jenny：清潔異動待收款／待退款（M／AC 空白）→ ATM 工作表有同訂單編號＋同金額、
+    N＝清潔且 O 為清潔異動標示（異動費／工具組／退款）、B 欄有時間的列 → 待收款回填 M、待退款回填 AC。"""
+    paid: dict[tuple[str, str, int], str] = {}
+    for row in atm_values[1:]:
+        cells = [str(v).strip() for v in row] + [""] * 15
+        when, order_no, amount = cells[1], cells[9].upper(), _money(cells[11])
+        if not when or not order_no or amount is None or cells[13] != "清潔":
+            continue
+        for kind, fees in ATM_CHANGE_FEES.items():
+            if cells[14] in fees:
+                paid.setdefault((kind, order_no, abs(amount)), when)
+    fills = []
+    for row_no, row in enumerate(values[1:], start=2):
+        status = _cell(row, "B")
+        if status not in ("待退款", "待收款") or not _cell(row, "G"):
+            continue
+        reg_date = parse_reg_date(_cell(row, "E"))
+        if reg_date is None or reg_date < CUTOFF:
+            continue
+        is_refund = status == "待退款"
+        letter = "AC" if is_refund else "M"
+        if _cell(row, letter):
+            continue
+        amount = _money(_cell(row, "S" if is_refund else "N"))
+        if not amount:
+            continue
+        key = ("refund" if is_refund else "charge", _cell(row, "G").upper(), abs(amount))
+        if key in paid:
+            fills.append({"row": row_no, "letter": letter, "value": paid[key],
+                          "order_no": _cell(row, "G"), "amount": abs(amount)})
+    return fills
+
+
+def fill_from_atm(region: str, ws, values: list[list], log: Callable[[str], None] = print,
+                  dry_run: bool = False, atm_values: Optional[list[list]] = None) -> int:
+    """盤點時依 ATM 工作表回填清潔異動的收款時間（M）／退款時間（AC）；回傳補了幾格。"""
+    if not any(_cell(row, "B") in ("待退款", "待收款") for row in values[1:]):
+        return 0
+    if atm_values is None:
+        from tools.memo_system import atm, memo
+
+        atm_values = memo.with_retry(atm.get_atm_worksheet(region).get_all_values)
+    fills = atm_paid_fills(values, atm_values)
+    if not fills:
+        return 0
+    text = "；".join(f"第{f['row']}列 {f['order_no']} ${f['amount']} {f['letter']}={f['value']}" for f in fills)
+    if dry_run:
+        log(f"【{region}】〔預覽〕會依 ATM 工作表回填 {len(fills)} 格：{text}")
+        return len(fills)
+    ws.batch_update([{"range": f"{f['letter']}{f['row']}", "values": [[f["value"]]]} for f in fills],
+                    value_input_option="USER_ENTERED")
+    log(f"【{region}】已依 ATM 工作表回填收款／退款時間 {len(fills)} 格：{text}")
+    return len(fills)
+
+
 def sync_atm_sheet(region: str, values: list[list], log: Callable[[str], None] = print,
                    dry_run: bool = False) -> int:
     """盤點時把 ATM 待退款／待收款補進同地區 ATM 工作表；回傳新增筆數。失敗只提醒，不影響盤點。
@@ -809,6 +868,11 @@ def scan_region(region: str, fix_formulas: bool = True, log: Callable[[str], Non
             log(f"【{region}】已補 T／Z 公式 {len(updates)} 格")
             values = ws.get_all_values()
     if sync_atm:
+        try:
+            if fill_from_atm(region, ws, values, log, dry_run=dry_run) and not dry_run:
+                values = ws.get_all_values()
+        except Exception as exc:
+            log(f"⚠️ 【{region}】依 ATM 工作表回填收款／退款時間失敗：{_error_text(exc)}")
         try:
             sync_atm_sheet(region, values, log, dry_run=dry_run)
         except Exception as exc:
