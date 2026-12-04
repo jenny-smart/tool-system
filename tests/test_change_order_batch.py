@@ -878,3 +878,15 @@ def test_triplicate_keyword_only_needs_sanlian():
         assert item["actions"] == ["triplicate"], (k, item)
     assert plan(B="待處理發票", C="異動發票", K="抬頭：田宅工程有限公司 統編：53699764",
                 X="FP56437015", Y="二聯")["actions"] == []
+
+
+def test_remove_address_only_goes_to_manual_invoice_change():
+    """2026-12 Jenny：異動發票--刪除發票地址（沒有三聯）→ 人工到鯨躍發票異動，不顯示「沒有三聯」。"""
+    item = plan(B="待處理發票", C="異動發票", K="2026/12/01 LC00221324 異動發票--刪除發票地址",
+                X="FP56437015", Y="二聯")
+    assert item["actions"] == [] and item["missing"] == []
+    assert item["manual"] == ["只刪除發票地址：請到鯨躍「發票異動」刪除原發票 FP56437015 的地址"]
+    # 有三聯的照舊走二聯改三聯
+    item = plan(B="待處理發票", C="異動發票", K="改三聯 53699764 田宅工程有限公司／地址刪除",
+                X="FP56437015", Y="二聯")
+    assert item["actions"] == ["triplicate"]

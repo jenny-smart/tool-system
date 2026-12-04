@@ -143,6 +143,7 @@ CETUSTEK_ACTIONS = ("allowance", "invoice", "triplicate", "correction")
 REISSUE_ACTIONS = ("triplicate", "correction")  # 原票處理＋開新票，每列各一個計畫
 CETUSTEK_LOGOUT = "cetustek_logout"
 TRIPLICATE_DETAILS = ("異動發票", "二聯轉三聯", "二聯改三聯")
+ADDRESS_ONLY_RE = re.compile(r"地址\s*(?:要|需|請)?\s*(?:刪除|移除)|(?:刪除|移除)\s*(?:發票)?\s*地址")
 BATCH_ACTION = "change_order.batch_run"
 
 COL = {name: index for index, name in enumerate(
@@ -447,6 +448,12 @@ def plan_row(region: str, row_no: int, row: list) -> Optional[dict[str, Any]]:
                 item["amount"] = f"{len(orders)} 張訂單"
                 item["actions"].append("invoice")
                 _mark_merged(item, orders)
+            return item
+        if item["detail"] in TRIPLICATE_DETAILS and not is_triplicate and ADDRESS_ONLY_RE.search(
+                f"{_cell(row, 'C')} {_cell(row, 'K')}"):
+            # 2026-12 Jenny：只刪除發票地址（沒有三聯）→ 停在鯨躍發票異動畫面人工處理
+            old_invoice = _cell(row, "X") or "（X 欄空白）"
+            item["manual"].append(f"只刪除發票地址：請到鯨躍「發票異動」刪除原發票 {old_invoice} 的地址")
             return item
         if item["detail"] in TRIPLICATE_DETAILS:
             # 2026-11 Jenny：二聯改三聯直接執行（作廢或全額折讓原票 → 開新三聯發票），不再到【鯨躍發票】逐筆處理
