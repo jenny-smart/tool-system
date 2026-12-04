@@ -70,10 +70,24 @@ def _select_allowance_reason(page: Page, full_refund: bool) -> None:
     raise RuntimeError(f"鯨躍折讓原因找不到「{expected}」選項；實際選項：{labels}")
 
 
+_CONFIRM_SELECTORS = (
+    "#alertify-ok",
+    ".swal2-confirm",
+    ".sweet-alert button.confirm",
+    ".ajs-ok",
+)
+
+
+def _allowance_confirm_buttons(page: Page) -> list[tuple[str, Locator]]:
+    buttons = [(sel, page.locator(sel).first) for sel in _CONFIRM_SELECTORS]
+    buttons.append(("role:確定", page.get_by_role("button", name="確定", exact=True).first))
+    return buttons
+
+
 def _finish_allowance_save(page: Page) -> str:
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
     notice = page.locator("#msg").filter(has_text=re.compile("折讓開立成功"))
-    confirmation_attempted = False
+    clicked: set[str] = set()
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         # Saving may finish before the alert's entrance/exit animation settles.
@@ -84,9 +98,12 @@ def _finish_allowance_save(page: Page) -> str:
             if matches:
                 return matches[-1]
             raise RuntimeError("折讓已成功，但訊息缺少折讓單號，請填入已開立單號接續")
-        confirm = page.locator("#alertify-ok")
-        if not confirmation_attempted and confirm.is_visible():
-            confirmation_attempted = True
+        # 按「儲存」後鯨躍會跳「您確定要開立!?」確認視窗，要按「確定」才真的開立。
+        # 視窗樣式可能是 alertify 或 SweetAlert，各種「確定」按鈕都試，每種只按一次。
+        for key, confirm in _allowance_confirm_buttons(page):
+            if key in clicked or not confirm.is_visible():
+                continue
+            clicked.add(key)
             try:
                 confirm.click(timeout=1000)
             except PlaywrightTimeoutError:

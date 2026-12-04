@@ -373,9 +373,30 @@ def test_disappearing_allowance_confirmation_recovers_success():
     notice = page.locator.return_value.filter.return_value
     notice.is_visible.side_effect = [False, True]
     notice.inner_text.return_value = '折讓開立成功 AL1234567890'
-    page.locator.return_value.click.side_effect = TimeoutError('not visible')
+    page.get_by_role.return_value.first.is_visible.return_value = False
+    confirm = page.locator.return_value.first
+    confirm.is_visible.side_effect = [True, False, False, False]
+    confirm.click.side_effect = TimeoutError('not visible')
     assert allowance._finish_allowance_save(page) == 'AL1234567890'
-    page.locator.return_value.click.assert_called_once()
+    confirm.click.assert_called_once()
+
+
+def test_allowance_issue_confirmation_dialog_clicks_confirm():
+    """鯨躍按儲存後跳「您確定要開立!?」（取消／確定），要自動按「確定」完成開立。"""
+    from tools.invoice_center import allowance_create as allowance
+    page, locators = MagicMock(), {}
+    page.locator.side_effect = lambda sel: locators.setdefault(sel, MagicMock())
+    for sel in allowance._CONFIRM_SELECTORS:
+        page.locator(sel).first.is_visible.return_value = False
+    page.get_by_role.return_value.first.is_visible.return_value = False
+    swal_ok = page.locator('.swal2-confirm').first
+    swal_ok.is_visible.return_value = True
+    notice = page.locator('#msg').filter.return_value
+    notice.is_visible.side_effect = lambda: swal_ok.click.called
+    notice.inner_text.return_value = '折讓開立成功 HR60355265'
+    assert allowance._finish_allowance_save(page) == 'HR60355265'
+    swal_ok.click.assert_called_once()
+    page.locator('#alertify-ok').first.click.assert_not_called()
 
 
 def test_invoice_result_rejects_order_and_repairs_known_bad_value(source, backend):

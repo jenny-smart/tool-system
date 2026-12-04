@@ -1,5 +1,6 @@
 """清潔異動整合執行：盤點規則、補公式、排任務順序、回寫紀錄。"""
 from datetime import date
+from unittest.mock import MagicMock
 
 from tools.finance_management import change_order_batch as batch
 
@@ -878,3 +879,48 @@ def test_triplicate_keyword_only_needs_sanlian():
         assert item["actions"] == ["triplicate"], (k, item)
     assert plan(B="待處理發票", C="異動發票", K="抬頭：田宅工程有限公司 統編：53699764",
                 X="FP56437015", Y="二聯")["actions"] == []
+
+
+def test_remove_address_only_goes_to_manual_invoice_change():
+    """2026-12 Jenny：異動發票--刪除發票地址（沒有三聯）→ 人工到鯨躍發票異動，不顯示「沒有三聯」。"""
+    item = plan(B="待處理發票", C="異動發票", K="2026/12/01 LC00221324 異動發票--刪除發票地址",
+                X="FP56437015", Y="二聯")
+    assert item["actions"] == [] and item["missing"] == []
+    assert item["manual"] == ["只刪除發票地址：請到鯨躍「發票異動」刪除原發票 FP56437015 的地址"]
+    # 有三聯的照舊走二聯改三聯
+    item = plan(B="待處理發票", C="異動發票", K="改三聯 53699764 田宅工程有限公司／地址刪除",
+                X="FP56437015", Y="二聯")
+    assert item["actions"] == ["triplicate"]
+
+
+def _atm_row(when, order_no, amount, n="清潔", o="異動費"):
+    r = [""] * 15
+    r[0], r[1], r[2], r[4] = "2026/12/03", when, "CD轉收", str(abs(amount))
+    r[8], r[9], r[10], r[11], r[13], r[14] = "2026.12", order_no, "黃妙禎", str(amount), n, o
+    return r
+
+
+def test_atm_paid_time_fills_m_and_ac():
+    """2026-12 Jenny：ATM 工作表同訂單＋同金額＋清潔異動標示 → B 欄時間回填 M（待收款）／AC（待退款）。"""
+    values = [[""] * len(LETTERS),
+              row(B="待收款", G="LC00221209", N="800", E="2026/12/01"),
+              row(B="待退款", G="LC00220592", S="2925", E="2026/12/02"),
+              row(B="待收款", G="LC00221300", N="500", E="2026/12/02"),          # 金額不同
+              row(B="待收款", G="LC00221400", N="600", E="2026/12/02", M="2026/12/01")]  # 已收款
+    atm_values = [["header"],
+                  _atm_row("2026/12/03 11:53:08", "LC00221209", 800),
+                  _atm_row("2026/12/04 10:00:00", "LC00220592", -2925, o="退款"),
+                  _atm_row("2026/12/04 10:00:00", "LC00221300", 900),
+                  _atm_row("2026/12/04 10:00:00", "LC00221400", 600),
+                  _atm_row("", "LC00221300", 500)]                                  # 還沒配對到入帳
+    fills = batch.atm_paid_fills(values, atm_values)
+    assert [(f["row"], f["letter"], f["value"]) for f in fills] == [
+        (2, "M", "2026/12/03 11:53:08"), (3, "AC", "2026/12/04 10:00:00")]
+    # 不是清潔異動標示的不算
+    assert batch.atm_paid_fills(values[:2], [["h"], _atm_row("2026/12/03 11:53:08", "LC00221209", 800, o="")]) == []
+
+    ws, logs = MagicMock(), []
+    assert batch.fill_from_atm("台北", ws, values, logs.append, atm_values=atm_values) == 2
+    ws.batch_update.assert_called_once_with(
+        [{"range": "M2", "values": [["2026/12/03 11:53:08"]]}, {"range": "AC3", "values": [["2026/12/04 10:00:00"]]}],
+        value_input_option="USER_ENTERED")
