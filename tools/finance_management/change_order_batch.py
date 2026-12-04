@@ -132,14 +132,16 @@ ACTIONS = {
     "stored_value": ("異動儲值金", "lemon.stored_value_adjustment"),
     "triplicate": ("二聯改三聯", "cetustek.triplicate"),
     "correction": ("修正發票金額", "cetustek.triplicate"),  # 同二聯改三聯 runner（原票全額折讓→開新票）
+    "invoice_info": ("發票資料變更", "cetustek.invoice_info"),  # 查原發票後停在鯨躍畫面人工改
     "sync": ("回寫系統", ""),
 }
 # 每區依序執行：鯨躍（折讓單＋發票＋二聯改三聯）→ 儲值金 → 退款（藍新信用卡、富邦 ATM），最後回寫系統
 # 2026-11-25 Jenny：VIP待退券歸零、折讓單、退款同一次整合執行做完 → 儲值金排在退款前面
 #（退款程式登入前會再檢查折讓單號與 M 歸零時間，前一步沒完成就不退）
-ACTION_ORDER = ("allowance", "invoice", "triplicate", "correction", "stored_value", "credit_refund", "atm_refund")
+ACTION_ORDER = ("allowance", "invoice", "triplicate", "correction", "invoice_info", "stored_value", "credit_refund",
+                "atm_refund")
 # 鯨躍步驟：同一區沿用同一次登入，全部做完才登出（2026-11 Jenny：不要登出再登入）
-CETUSTEK_ACTIONS = ("allowance", "invoice", "triplicate", "correction")
+CETUSTEK_ACTIONS = ("allowance", "invoice", "triplicate", "correction", "invoice_info")
 REISSUE_ACTIONS = ("triplicate", "correction")  # 原票處理＋開新票，每列各一個計畫
 CETUSTEK_LOGOUT = "cetustek_logout"
 TRIPLICATE_DETAILS = ("異動發票", "二聯轉三聯", "二聯改三聯")
@@ -147,7 +149,7 @@ ADDRESS_ONLY_RE = re.compile(r"地址\s*(?:要|需|請)?\s*(?:刪除|移除)|(?:
 BATCH_ACTION = "change_order.batch_run"
 
 COL = {name: index for index, name in enumerate(
-    "A B C D E F G H I J K L M N O P Q R S T U V W X Y Z AA AB AC AD AE".split())}
+    "A B C D E F G H I J K L M N O P Q R S T U V W X Y Z AA AB AC AD AE AF".split())}
 T_FORMULA = '=IF(R{n}="ATM",IF(P{n}="012",S{n},S{n}-15),0)'
 Z_FORMULA = "=S{n}/1.05"
 
@@ -289,7 +291,19 @@ def triplicate_blocker(row: list, row_no: int) -> str:
     return ""
 
 
+MISSING_K = "缺 K 欄備註（回寫系統會用到，請先補上）"
+
+
 def plan_row(region: str, row_no: int, row: list) -> Optional[dict[str, Any]]:
+    """2026-12 Jenny：回寫系統會用到 K 欄，盤點／補資料時每一列都先確認 K 欄有資料，空白就列未備妥
+    （不擋折讓單、開發票等前段動作；回寫本來就會因 K 空白而不執行）。"""
+    item = _plan_row(region, row_no, row)
+    if item is not None and not _cell(row, "K") and not any("K 備註" in m or "K 欄" in m for m in item["missing"]):
+        item["missing"].append(MISSING_K)
+    return item
+
+
+def _plan_row(region: str, row_no: int, row: list) -> Optional[dict[str, Any]]:
     """單列盤點結果；不需處理（已回寫、登記日期在起算日前、無訂單編號）回傳 None。"""
     status, order_no = _cell(row, "B"), _cell(row, "G")
     if not order_no or status in IGNORED_STATUSES:
@@ -451,9 +465,12 @@ def plan_row(region: str, row_no: int, row: list) -> Optional[dict[str, Any]]:
             return item
         if item["detail"] in TRIPLICATE_DETAILS and not is_triplicate and ADDRESS_ONLY_RE.search(
                 f"{_cell(row, 'C')} {_cell(row, 'K')}"):
-            # 2026-12 Jenny：只刪除發票地址（沒有三聯）→ 停在鯨躍發票異動畫面人工處理
-            old_invoice = _cell(row, "X") or "（X 欄空白）"
-            item["manual"].append(f"只刪除發票地址：請到鯨躍「發票異動」刪除原發票 {old_invoice} 的地址")
+            # 2026-12 Jenny：只刪除發票地址（沒有三聯）→ 登入鯨躍查原發票，停在畫面人工「變更發票資料」
+            if not INVOICE_NO_RE.fullmatch(_cell(row, "X").upper()):
+                item["missing"].append("缺原發票號碼（X），無法到鯨躍變更發票資料")
+            else:
+                item["actions"].append("invoice_info")
+                item["progress"].append(f"鯨躍查原發票 {_cell(row, 'X').upper()} 後停住，人工按「變更發票資料」刪除地址")
             return item
         if item["detail"] in TRIPLICATE_DETAILS:
             # 2026-11 Jenny：二聯改三聯直接執行（作廢或全額折讓原票 → 開新三聯發票），不再到【鯨躍發票】逐筆處理
@@ -470,17 +487,24 @@ def plan_row(region: str, row_no: int, row: list) -> Optional[dict[str, Any]]:
     return item
 
 
+K_FORMULA = '=TEXT(E{n},"YYYY/MM/DD")&" "&G{n}&" "&C{n}&"--"&J{n}'
+
+
 def formula_fixes(values: list[list], z_formulas: Optional[list[list]] = None) -> list[dict[str, Any]]:
-    """待退款／VIP待退券列補公式：
+    """補公式（只補空白格，手打的不動）：
+    - K 備註（2026-12 Jenny，所有狀態）：K 空白才帶 =TEXT(E,"YYYY/MM/DD")&" "&G&" "&C&"--"&J；人工手 KEY 的維持
+    待退款／VIP待退券列另補：
     - Z 未稅金額：只要不是公式（空白或手打數字）就帶 =S{n}/1.05（2026-11 Jenny，S 還沒填也先帶）
     - T 匯款金額：S 有值且 T 空白才補
     z_formulas：Z 欄以公式讀出的值（ws.get("Z1:Z", value_render_option="FORMULA")）；沒給時只補空白格。"""
     updates = []
     for row_no, row in enumerate(values[1:], start=2):
-        if _cell(row, "B") not in REFUND_STATUSES:
-            continue
         reg_date = parse_reg_date(_cell(row, "E"))
-        if reg_date is None or reg_date < CUTOFF:
+        if reg_date is None or reg_date < CUTOFF or not _cell(row, "G"):
+            continue
+        if _cell(row, "B") not in IGNORED_STATUSES and not _cell(row, "K"):
+            updates.append({"range": f"K{row_no}", "values": [[K_FORMULA.format(n=row_no)]]})
+        if _cell(row, "B") not in REFUND_STATUSES:
             continue
         if z_formulas is not None:
             z = z_formulas[row_no - 1] if row_no - 1 < len(z_formulas) else []
@@ -493,6 +517,38 @@ def formula_fixes(values: list[list], z_formulas: Optional[list[list]] = None) -
         if _amount(_cell(row, "S")) and not _cell(row, "T"):
             updates.append({"range": f"T{row_no}", "values": [[T_FORMULA.format(n=row_no)]]})
     return updates
+
+
+def fill_note_updates(values: list[list], filled: dict[int, list[str]], source: str,
+                      now: Optional[datetime] = None) -> list[dict[str, Any]]:
+    """2026-12 Jenny：有補資料的列在 AF 欄註記時間及補的內容（接在原本內容後面，不覆蓋）。
+    filled＝{列號: ["M=2026/12/04", "K 公式", …]}；source＝資料來源（檸檬後台／ATM 工作表／公式）。"""
+    stamp = (now or datetime.now(TW_TZ)).strftime("%Y/%m/%d %H:%M")
+    updates = []
+    for row_no, parts in sorted(filled.items()):
+        if not parts:
+            continue
+        row = values[row_no - 1] if 0 < row_no <= len(values) else []
+        existing = _cell(row, "AF")
+        line = f"{stamp} 自{source}補：{'、'.join(parts)}"
+        text = f"{existing}\n{line}" if existing else line
+        updates.append({"range": f"AF{row_no}", "values": [[text]]})
+        if 0 < row_no <= len(values):
+            while len(values[row_no - 1]) <= COL["AF"]:
+                values[row_no - 1].append("")
+            values[row_no - 1][COL["AF"]] = text
+    return updates
+
+
+def _write_fill_notes(ws, values: list[list], filled: dict[int, list[str]], source: str,
+                      log: Callable[[str], None]) -> None:
+    updates = fill_note_updates(values, filled, source)
+    if not updates:
+        return
+    try:
+        ws.batch_update(updates, value_input_option="RAW")
+    except Exception as exc:  # 註記失敗不影響已補的資料
+        log(f"⚠️ AF 欄補資料註記寫入失敗：{_error_text(exc)}")
 
 
 def _change_order():
@@ -514,7 +570,9 @@ def _change_order():
 # ============================================================
 FILL_STATUSES = REFUND_STATUSES | STORED_VALUE_STATUSES | {"待收款", "待處理發票"}
 INVOICE_NO_RE = re.compile(r"[A-Z]{2}\d{8}")
-FILL_LETTERS = ("D", "F", "H", "I", "J", "M", "N", "R", "S", "X", "Y")
+FILL_LETTERS = ("D", "F", "H", "I", "J", "M", "N", "O", "R", "S", "X", "Y", "AA", "AB", "AC")
+# 2026-12 Jenny：後台加收已收款／退款已完成時，一併補收款時間、加收發票、退款時間、折讓單號碼（不分 ATM／信用卡）
+REFUND_DONE_VALUES = {"2", "3"}  # 後台 isRefund：2＝已部份退款、3＝已全額退款
 
 
 def _fill_due(row: list) -> bool:
@@ -538,7 +596,11 @@ def _wanted(row: list) -> set[str]:
     if status in ("待收款", "待扣儲值金"):
         letters.add("N")
     if status == "待收款":
-        letters |= {"M", "R"}
+        letters |= {"M", "R", "O", "AA"}
+    if status in REFUND_STATUSES:
+        letters |= {"AB", "AC"}
+    if status == "待處理發票" and detail in TRIPLICATE_DETAILS and _cell(row, "X"):
+        letters.add("O")  # 改開的新發票（後台發票號碼已換成和 X 不同的新號碼）
     if status == "待處理發票" and detail == "車馬費發票":
         letters.add("J")
     return {letter for letter in letters if not _cell(row, letter)}
@@ -546,7 +608,9 @@ def _wanted(row: list) -> set[str]:
 
 def _needs_purchase_state(row: list, letters: set[str]) -> bool:
     """S／N／M（及待收款的 R 加收金流）要讀訂單編輯頁；其他欄位訂單列表就有。"""
-    return bool(letters & {"M", "N", "S"} or ("R" in letters and _cell(row, "B") == "待收款"))
+    status = _cell(row, "B")
+    return bool(letters & {"M", "N", "S", "AA", "AB", "AC"} or ("R" in letters and status == "待收款")
+                or ("O" in letters and status == "待收款"))
 
 
 def _sheet_date(value: str) -> str:
@@ -576,6 +640,7 @@ def backend_fill_values(row: list, order: Optional[dict], state: Optional[dict],
         "I": service_text,
     }
     invoice_no = str(order.get("invoice_no") or "").strip().upper()
+    original = _cell(row, "X").upper()
     if INVOICE_NO_RE.fullmatch(invoice_no):  # 只認標準發票號碼，避免寫入「儲值金」等文字
         found["X"] = invoice_no
         found["Y"] = "三聯" if order.get("carrier_type") == "三聯式" else "二聯"
@@ -599,6 +664,20 @@ def backend_fill_values(row: list, order: Optional[dict], state: Optional[dict],
         if str(state.get("isCharge") or "") == "2":
             found["M"] = _sheet_date(state.get("chargeDate"))
         found["R"] = str(state.get("chargePayment") or "").strip()
+        charge_invoice = str(state.get("chargeInvoice") or "").strip().upper()
+        if INVOICE_NO_RE.fullmatch(charge_invoice) and charge_invoice != original:
+            found["O"] = charge_invoice
+            found["AA"] = _sheet_date(state.get("chargeInvoiceDate"))
+    if status in REFUND_STATUSES and str(state.get("isRefund") or "") in REFUND_DONE_VALUES:
+        # 後台已標記退款完成（ATM／信用卡皆同）才補退款時間，避免把待退款當已退款
+        found["AC"] = _sheet_date(state.get("refundDate"))
+    if status in REFUND_STATUSES:
+        refund_no = str(state.get("refundNumber") or "").strip().upper()
+        if INVOICE_NO_RE.fullmatch(refund_no) and refund_no != original:
+            found["AB"] = refund_no
+    if status == "待處理發票" and _cell(row, "C") in TRIPLICATE_DETAILS and original \
+            and INVOICE_NO_RE.fullmatch(invoice_no) and invoice_no != original:
+        found["O"] = invoice_no  # 後台發票已換成新號碼＝已改開
     if status == "待處理發票":
         fare = _money(order.get("travel_fee"))
         if fare and fare > 0:
@@ -637,6 +716,7 @@ def fill_from_backend(region: str, ws, values: list[list], log: Callable[[str], 
         log(f"⚠️ 【{region}】登入檸檬後台失敗，略過自動補齊 {len(targets)} 列：{_error_text(exc)}")
         return 0
     updates, filled_rows = [], []
+    filled_cells: dict[int, list[str]] = {}
     try:
         for row_no, row, wanted in targets:
             orders = split_order_numbers(_cell(row, "G"))
@@ -664,6 +744,7 @@ def fill_from_backend(region: str, ws, values: list[list], log: Callable[[str], 
                     row_values.append("")
                 row_values[COL[letter]] = str(value)
             if fills:
+                filled_cells[row_no] = [f"{k}={v}" for k, v in fills.items()]
                 filled_rows.append(f"第{row_no}列 {_cell(row, 'G')} " + "、".join(f"{k}={v}" for k, v in fills.items()))
     finally:
         _logout_session(co, session, region, log)
@@ -672,6 +753,7 @@ def fill_from_backend(region: str, ws, values: list[list], log: Callable[[str], 
     elif updates:
         ws.batch_update(updates, value_input_option="USER_ENTERED")
         log(f"【{region}】已自檸檬後台補齊 {len(updates)} 格：{'；'.join(filled_rows)}")
+        _write_fill_notes(ws, values, filled_cells, "檸檬後台", log)
     return len(updates)
 
 
@@ -797,6 +879,10 @@ def fill_from_atm(region: str, ws, values: list[list], log: Callable[[str], None
     ws.batch_update([{"range": f"{f['letter']}{f['row']}", "values": [[f["value"]]]} for f in fills],
                     value_input_option="USER_ENTERED")
     log(f"【{region}】已依 ATM 工作表回填收款／退款時間 {len(fills)} 格：{text}")
+    notes: dict[int, list[str]] = {}
+    for f in fills:
+        notes.setdefault(f["row"], []).append(f"{f['letter']}={f['value']}")
+    _write_fill_notes(ws, values, notes, "ATM 工作表", log)
     return len(fills)
 
 
@@ -845,19 +931,25 @@ def sync_atm_sheet(region: str, values: list[list], log: Callable[[str], None] =
 
 
 def scan_region(region: str, fix_formulas: bool = True, log: Callable[[str], None] = print,
-                fill_backend: bool = True, sync_atm: bool = True, dry_run: bool = False) -> list[dict]:
-    """dry_run：只預覽會補的資料／會新增的 ATM 列，不寫入任何試算表（也不補 T／Z 公式）。"""
+                fill_backend: bool = True, sync_atm: bool = True, dry_run: bool = False,
+                progress: Optional[Callable[[str], None]] = None) -> list[dict]:
+    """dry_run：只預覽會補的資料／會新增的 ATM 列，不寫入任何試算表（也不補 K／T／Z 公式）。
+    progress：執行中步驟（給畫面顯示進度；不進排程紀錄）。"""
+    step = progress or (lambda _text: None)
+    step(f"【{region}】讀取清潔異動…")
     ws = _change_order().get_worksheet(region)
     values = ws.get_all_values()
     if dry_run:
         fix_formulas = False
     if fill_backend:
+        step(f"【{region}】查詢檸檬後台補空白格…")
         try:
             if fill_from_backend(region, ws, values, log, dry_run=dry_run) and not dry_run:
                 values = ws.get_all_values()
         except Exception as exc:
             log(f"⚠️ 【{region}】自檸檬後台補齊失敗：{_error_text(exc)}")
     if fix_formulas:
+        step(f"【{region}】補 K／T／Z 公式…")
         try:
             z_formulas = ws.get("Z1:Z", value_render_option="FORMULA")
         except Exception:
@@ -865,9 +957,17 @@ def scan_region(region: str, fix_formulas: bool = True, log: Callable[[str], Non
         updates = formula_fixes(values, z_formulas)
         if updates:
             ws.batch_update(updates, value_input_option="USER_ENTERED")
-            log(f"【{region}】已補 T／Z 公式 {len(updates)} 格")
+            notes: dict[int, list[str]] = {}
+            for u in updates:
+                letter, row_no = re.match(r"([A-Z]+)(\d+)", u["range"]).groups()
+                notes.setdefault(int(row_no), []).append(f"{letter} 公式")
+            _write_fill_notes(ws, values, notes, "公式", log)
+            k_rows = [u["range"][1:] for u in updates if u["range"].startswith("K")]
+            log(f"【{region}】已補 K／T／Z 公式 {len(updates)} 格"
+                + (f"（K 欄：第 {'、'.join(k_rows)} 列）" if k_rows else ""))
             values = ws.get_all_values()
     if sync_atm:
+        step(f"【{region}】依 ATM 工作表回填收款／退款時間、同步 ATM 工作表…")
         try:
             if fill_from_atm(region, ws, values, log, dry_run=dry_run) and not dry_run:
                 values = ws.get_all_values()
@@ -886,11 +986,20 @@ def scan_region(region: str, fix_formulas: bool = True, log: Callable[[str], Non
 
 
 def scan(regions=None, fix_formulas: bool = True, log: Callable[[str], None] = print,
-         fill_backend: bool = True, sync_atm: bool = True) -> list[dict]:
+         fill_backend: bool = True, sync_atm: bool = True,
+         progress: Optional[Callable[[str], None]] = None) -> list[dict]:
+    """盤點：每區先補資料（後台、K／T／Z 公式、ATM 工作表回填及同步），再列出各列狀態。"""
     items = []
-    for region in regions or REGIONS:
+    regions = list(regions or REGIONS)
+    for index, region in enumerate(regions, start=1):
+        if progress:
+            progress(f"({index}/{len(regions)}) 【{region}】開始")
         try:
-            items.extend(scan_region(region, fix_formulas, log, fill_backend, sync_atm))
+            found = (scan_region(region, fix_formulas, log, fill_backend, sync_atm, progress=progress)
+                     if progress else scan_region(region, fix_formulas, log, fill_backend, sync_atm))
+            items.extend(found)
+            if progress:
+                progress(f"【{region}】完成：盤點 {len(found)} 列，未備妥 {sum(1 for i in found if i['missing'])} 列")
         except Exception as exc:
             log(f"❌ 【{region}】讀取清潔異動失敗：{exc}")
     return items
@@ -1282,13 +1391,20 @@ def scheduled_scan(log: Callable[[str], None] = print) -> int:
     return 0
 
 
-def fill_and_sync(regions=None, log: Callable[[str], None] = print, dry_run: bool = False) -> list[dict]:
-    """【整合執行】清潔異動「補齊＋同步 ATM」按鈕（2026-11-12 Jenny）：自後台補齊＋補 T／Z 公式＋同步 ATM 工作表；
+def fill_and_sync(regions=None, log: Callable[[str], None] = print, dry_run: bool = False,
+                  progress: Optional[Callable[[str], None]] = None) -> list[dict]:
+    """【整合執行】清潔異動「補齊＋同步 ATM」按鈕（2026-11-12 Jenny）：自後台補齊＋補 K／T／Z 公式＋同步 ATM 工作表；
     dry_run 只列出會補的內容／會新增的 ATM 列，不寫入。回傳盤點結果（給畫面顯示仍未備妥的列）。"""
     items = []
-    for region in regions or REGIONS:
+    regions = list(regions or REGIONS)
+    for index, region in enumerate(regions, start=1):
+        if progress:
+            progress(f"({index}/{len(regions)}) 【{region}】開始")
         try:
-            items.extend(scan_region(region, log=log, dry_run=dry_run))
+            found = scan_region(region, log=log, dry_run=dry_run, progress=progress)
+            items.extend(found)
+            if progress:
+                progress(f"【{region}】完成：盤點 {len(found)} 列，未備妥 {sum(1 for i in found if i['missing'])} 列")
         except Exception as exc:
             log(f"❌ 【{region}】讀取清潔異動失敗：{exc}")
     return items
@@ -1296,7 +1412,7 @@ def fill_and_sync(regions=None, log: Callable[[str], None] = print, dry_run: boo
 
 def scheduled_fill(regions=None, log: Callable[[str], None] = print) -> int:
     """排程（排程設定 change_order_fill，2026-11-12 Jenny）：只做盤點前置——自檸檬後台補齊缺資料、
-    補 T／Z 公式、ATM 待退款／待收款同步 ATM 工作表；不建提醒、不排 Agent、不回寫系統。
+    補 K／T／Z 公式、ATM 待退款／待收款同步 ATM 工作表；不建提醒、不排 Agent、不回寫系統。
     排在 08:10 ATM 對帳前，讓新同步的 ATM 待配對列當天早上就能配對。"""
     items = scan(regions, log=log)
     missing = [i for i in items if i["missing"]]
@@ -1318,8 +1434,8 @@ def scheduled_fill(regions=None, log: Callable[[str], None] = print) -> int:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="清潔異動整合執行：逐區依序執行／回寫系統")
-    parser.add_argument("command", choices=["sync", "run", "scan", "preview", "fill"],
-                        help="preview：試跑盤點（自後台補齊、同步 ATM 工作表），只列出結果不寫入")
+    parser.add_argument("command", choices=["sync", "run", "scan", "fill"],
+                        help="fill：清潔異動補資料（後台／ATM 工作表回填空白格、補公式、同步 ATM 工作表），直接寫入")
     parser.add_argument("--regions", default=",".join(REGIONS))
     parser.add_argument("--rows", default="", help='JSON：{"台北": [238, 389]}，只回寫這些列')
     parser.add_argument("--plan", default="", help="run 用：build_plan 產生的 JSON")
@@ -1328,15 +1444,6 @@ def main(argv=None) -> int:
     if args.command == "fill":
         regions = [r for r in args.regions.split(",") if r]
         return scheduled_fill(regions, log=lambda text: print(text, flush=True))
-    if args.command == "preview":
-        log = lambda text: print(text, flush=True)  # noqa: E731
-        for region in [r for r in args.regions.split(",") if r]:
-            log(f"===== 【{region}】預覽 =====")
-            try:
-                scan_region(region, log=log, dry_run=True)
-            except Exception as exc:
-                log(f"❌ 【{region}】讀取清潔異動失敗：{exc}")
-        return 0
     if args.command == "scan":
         return scheduled_scan(log=lambda text: print(text, flush=True))
     if args.command == "run":

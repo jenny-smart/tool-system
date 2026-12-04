@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 
 from tools.finance_management import change_order_batch as batch
 
-LETTERS = "A B C D E F G H I J K L M N O P Q R S T U V W X Y Z AA AB AC AD AE".split()
+LETTERS = "A B C D E F G H I J K L M N O P Q R S T U V W X Y Z AA AB AC AD AE AF".split()
 
 
 def row(**cells):
@@ -663,6 +663,27 @@ def test_backend_fill_charge_row_needs_paid_flag_for_m():
     assert fare == {"J": "車馬費 $300", "X": "AB12345678", "Y": "二聯"}
 
 
+def test_backend_fill_paid_refunded_invoice_from_backend():
+    """2026-12 Jenny：不分 ATM／信用卡，後台已收款／已退款就補 M／AC，加收發票補 O／AA，折讓單號碼補 AB。"""
+    base = dict(D="x", F="x", H="x", I="x", R="信用卡")
+    charge = batch.backend_fill_values(row(B="待收款", N="800", **base), {**ORDER, "payway": "信用卡"},
+                                       {"isCharge": "2", "chargeDate": "2026-12-04", "chargeInvoice": "hr60354613",
+                                        "chargeInvoiceDate": "2026-12-04"})
+    assert charge == {"M": "2026/12/04", "O": "HR60354613", "AA": "2026/12/04"}
+    # 加收發票和原發票相同（不是新開的）不補
+    assert batch.backend_fill_values(row(B="待收款", N="800", X="HR60354613", **base), ORDER,
+                                     {"isCharge": "1", "chargeInvoice": "HR60354613"}) == {}
+    refund = dict(B="待退款", S="1000", X="AB12345678", Y="二聯", **base)
+    assert batch.backend_fill_values(row(**refund), ORDER, {"isRefund": "1", "refundDate": "2026-12-03"}) == {}
+    done = batch.backend_fill_values(row(**refund), ORDER, {"isRefund": "3", "refundDate": "2026-12-03",
+                                                            "refundNumber": "HR60355265"})
+    assert done == {"AB": "HR60355265", "AC": "2026/12/03"}
+    # 二聯改三聯：後台發票已換成新號碼 → 補 O；還是原號碼不補
+    tri = dict(B="待處理發票", C="異動發票", X="AB12345678", Y="二聯", D="x", F="x", H="x", I="x")
+    assert batch.backend_fill_values(row(**tri), {**ORDER, "invoice_no": "CD87654321"}, {}) == {"O": "CD87654321"}
+    assert batch.backend_fill_values(row(**tri), ORDER, {}) == {}
+
+
 def test_fill_due_only_pending_rows_after_cutoff():
     assert batch._fill_due(row(B="待退款"))
     assert not batch._fill_due(row(B="已退款"))
@@ -711,7 +732,8 @@ def test_fill_from_backend_writes_blank_cells_and_logs_out(monkeypatch):
     ws = FakeWs()
     count = batch.fill_from_backend("台北", ws, values, log=lambda *_: None,
                                     session_factory=lambda region, ui_logger=None: Session())
-    assert {u["range"] for u in ws.updates} == {"D2", "F2", "H2", "I2", "R2", "S2", "X2", "Y2"} and count == 8
+    assert {u["range"] for u in ws.updates} == {"D2", "F2", "H2", "I2", "R2", "S2", "X2", "Y2", "AF2"} and count == 8
+    assert "自檸檬後台補：" in batch._cell(values[1], "AF")  # 2026-12：AF 註記補了什麼
     assert logged_out == ["台北"] and batch._cell(values[1], "S") == "1000"
 
 
@@ -791,7 +813,7 @@ def test_scheduled_fill_scans_without_reminders(monkeypatch):
 
 def test_fill_and_sync_passes_dry_run_to_each_region(monkeypatch):
     calls = []
-    monkeypatch.setattr(batch, "scan_region", lambda region, log, dry_run: calls.append((region, dry_run)) or [
+    monkeypatch.setattr(batch, "scan_region", lambda region, log, dry_run, **_: calls.append((region, dry_run)) or [
         {"region": region, "missing": []}])
     items = batch.fill_and_sync(["台北", "台中"], log=lambda *_: None, dry_run=True)
     assert calls == [("台北", True), ("台中", True)] and len(items) == 2
@@ -881,12 +903,13 @@ def test_triplicate_keyword_only_needs_sanlian():
                 X="FP56437015", Y="二聯")["actions"] == []
 
 
-def test_remove_address_only_goes_to_manual_invoice_change():
-    """2026-12 Jenny：異動發票--刪除發票地址（沒有三聯）→ 人工到鯨躍發票異動，不顯示「沒有三聯」。"""
+def test_remove_address_only_goes_to_cetustek_invoice_info():
+    """2026-12 Jenny：異動發票--刪除發票地址（沒有三聯）→ 登入鯨躍查原發票，停在畫面人工變更發票資料。"""
     item = plan(B="待處理發票", C="異動發票", K="2026/12/01 LC00221324 異動發票--刪除發票地址",
                 X="FP56437015", Y="二聯")
-    assert item["actions"] == [] and item["missing"] == []
-    assert item["manual"] == ["只刪除發票地址：請到鯨躍「發票異動」刪除原發票 FP56437015 的地址"]
+    assert item["actions"] == ["invoice_info"] and item["missing"] == [] and item["manual"] == []
+    assert plan(B="待處理發票", C="異動發票", K="刪除發票地址", X="")["missing"] == [
+        "缺原發票號碼（X），無法到鯨躍變更發票資料"]
     # 有三聯的照舊走二聯改三聯
     item = plan(B="待處理發票", C="異動發票", K="改三聯 53699764 田宅工程有限公司／地址刪除",
                 X="FP56437015", Y="二聯")
@@ -921,6 +944,38 @@ def test_atm_paid_time_fills_m_and_ac():
 
     ws, logs = MagicMock(), []
     assert batch.fill_from_atm("台北", ws, values, logs.append, atm_values=atm_values) == 2
-    ws.batch_update.assert_called_once_with(
-        [{"range": "M2", "values": [["2026/12/03 11:53:08"]]}, {"range": "AC3", "values": [["2026/12/04 10:00:00"]]}],
-        value_input_option="USER_ENTERED")
+    assert ws.batch_update.call_args_list[0].args[0] == [
+        {"range": "M2", "values": [["2026/12/03 11:53:08"]]}, {"range": "AC3", "values": [["2026/12/04 10:00:00"]]}]
+    notes = ws.batch_update.call_args_list[1].args[0]  # 2026-12：AF 欄註記補了什麼
+    assert [n["range"] for n in notes] == ["AF2", "AF3"]
+    assert notes[0]["values"][0][0].endswith("自ATM 工作表補：M=2026/12/03 11:53:08")
+
+
+def test_every_row_checks_k_note():
+    """2026-12 Jenny：回寫會用到 K 欄，每一列都要確認 K 有資料。"""
+    item = plan(B="待收款", K="", N="800", R="ATM")
+    assert batch.MISSING_K in item["missing"]
+    assert item["actions"] == ["invoice"]  # 開發票照常排，只是列未備妥
+    # 已處理好要回寫的列只提醒一次（回寫系統缺：K 備註）
+    done = plan(B="已退款", K="", R="信用卡", S="1000", AC="2026/10/22")
+    assert sum("K" in m for m in done["missing"]) == 1
+    assert batch.MISSING_K not in plan(B="待收款", N="800", R="ATM")["missing"]
+
+
+def test_formula_fixes_fill_blank_k_only():
+    """2026-12 Jenny：K 空白套公式，人工手 KEY 的維持；不處理狀態、無訂單、起算日前不補。"""
+    values = [["header"], row(B="待收款", K=""), row(B="待收款", K="手打備註"),
+              row(B="異動不處理", K=""), row(B="待收款", K="", G=""), row(B="待收款", K="", E="2026/10/15")]
+    assert batch.formula_fixes(values) == [
+        {"range": "K2", "values": [['=TEXT(E2,"YYYY/MM/DD")&" "&G2&" "&C2&"--"&J2']]}]
+
+
+def test_fill_note_appends_af():
+    """2026-12 Jenny：有補資料就在 AF 欄註記時間及內容，接在原本內容後面。"""
+    from datetime import datetime
+    values = [["header"], row(B="待收款"), row(B="待收款", AF="2026/12/01 09:00 自公式補：K 公式")]
+    now = datetime(2026, 12, 5, 8, 30)
+    updates = batch.fill_note_updates(values, {2: ["M=2026/12/04", "R=信用卡"], 3: ["O=HR60354613"]}, "檸檬後台", now)
+    assert updates == [
+        {"range": "AF2", "values": [["2026/12/05 08:30 自檸檬後台補：M=2026/12/04、R=信用卡"]]},
+        {"range": "AF3", "values": [["2026/12/01 09:00 自公式補：K 公式\n2026/12/05 08:30 自檸檬後台補：O=HR60354613"]]}]
