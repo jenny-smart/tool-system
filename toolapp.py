@@ -901,6 +901,9 @@ def render_login_page() -> None:
             st.session_state.logged_in = True
             st.session_state.username = user["username"]
             st.session_state.role = user["role"]
+            # 2026-12 Jenny：登入後一律回主畫面。網址列可能還留著上次的 ?view=agent_help（按過 🖥️Agent），
+            # 不清掉會一登入就進 Agent 頁；Mac 提醒「前往執行」的 system／fn／scan 參數保留
+            reset_view_to_main()
             st.rerun()
 
         else:
@@ -952,7 +955,7 @@ def render_user_bar() -> None:
             st.session_state.logged_in = False
             st.session_state.username = ""
             st.session_state.role = ""
-            st.session_state.view = "main"
+            reset_view_to_main()
             st.rerun()
 
 
@@ -1108,6 +1111,16 @@ def available_areas_for_system(system: dict) -> list[str]:
 
     # 舊日排程目前腳本本身會跑全部區域，先提供全區。
     return ["全區"]
+
+
+def reset_view_to_main() -> None:
+    """回主畫面，只拿掉網址上的 view 參數（其他深連結參數保留）。"""
+    st.session_state.view = "main"
+    try:
+        if "view" in st.query_params:
+            del st.query_params["view"]
+    except Exception:
+        pass
 
 
 def set_view(view_name: str) -> None:
