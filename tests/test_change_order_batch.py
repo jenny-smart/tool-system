@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 
 from tools.finance_management import change_order_batch as batch
 
-LETTERS = "A B C D E F G H I J K L M N O P Q R S T U V W X Y Z AA AB AC AD AE".split()
+LETTERS = "A B C D E F G H I J K L M N O P Q R S T U V W X Y Z AA AB AC AD AE AF".split()
 
 
 def row(**cells):
@@ -732,7 +732,8 @@ def test_fill_from_backend_writes_blank_cells_and_logs_out(monkeypatch):
     ws = FakeWs()
     count = batch.fill_from_backend("台北", ws, values, log=lambda *_: None,
                                     session_factory=lambda region, ui_logger=None: Session())
-    assert {u["range"] for u in ws.updates} == {"D2", "F2", "H2", "I2", "R2", "S2", "X2", "Y2"} and count == 8
+    assert {u["range"] for u in ws.updates} == {"D2", "F2", "H2", "I2", "R2", "S2", "X2", "Y2", "AF2"} and count == 8
+    assert "自檸檬後台補：" in batch._cell(values[1], "AF")  # 2026-12：AF 註記補了什麼
     assert logged_out == ["台北"] and batch._cell(values[1], "S") == "1000"
 
 
@@ -902,12 +903,13 @@ def test_triplicate_keyword_only_needs_sanlian():
                 X="FP56437015", Y="二聯")["actions"] == []
 
 
-def test_remove_address_only_goes_to_manual_invoice_change():
-    """2026-12 Jenny：異動發票--刪除發票地址（沒有三聯）→ 人工到鯨躍發票異動，不顯示「沒有三聯」。"""
+def test_remove_address_only_goes_to_cetustek_invoice_info():
+    """2026-12 Jenny：異動發票--刪除發票地址（沒有三聯）→ 登入鯨躍查原發票，停在畫面人工變更發票資料。"""
     item = plan(B="待處理發票", C="異動發票", K="2026/12/01 LC00221324 異動發票--刪除發票地址",
                 X="FP56437015", Y="二聯")
-    assert item["actions"] == [] and item["missing"] == []
-    assert item["manual"] == ["只刪除發票地址：請到鯨躍「發票異動」刪除原發票 FP56437015 的地址"]
+    assert item["actions"] == ["invoice_info"] and item["missing"] == [] and item["manual"] == []
+    assert plan(B="待處理發票", C="異動發票", K="刪除發票地址", X="")["missing"] == [
+        "缺原發票號碼（X），無法到鯨躍變更發票資料"]
     # 有三聯的照舊走二聯改三聯
     item = plan(B="待處理發票", C="異動發票", K="改三聯 53699764 田宅工程有限公司／地址刪除",
                 X="FP56437015", Y="二聯")
@@ -942,9 +944,11 @@ def test_atm_paid_time_fills_m_and_ac():
 
     ws, logs = MagicMock(), []
     assert batch.fill_from_atm("台北", ws, values, logs.append, atm_values=atm_values) == 2
-    ws.batch_update.assert_called_once_with(
-        [{"range": "M2", "values": [["2026/12/03 11:53:08"]]}, {"range": "AC3", "values": [["2026/12/04 10:00:00"]]}],
-        value_input_option="USER_ENTERED")
+    assert ws.batch_update.call_args_list[0].args[0] == [
+        {"range": "M2", "values": [["2026/12/03 11:53:08"]]}, {"range": "AC3", "values": [["2026/12/04 10:00:00"]]}]
+    notes = ws.batch_update.call_args_list[1].args[0]  # 2026-12：AF 欄註記補了什麼
+    assert [n["range"] for n in notes] == ["AF2", "AF3"]
+    assert notes[0]["values"][0][0].endswith("自ATM 工作表補：M=2026/12/03 11:53:08")
 
 
 def test_every_row_checks_k_note():
@@ -964,3 +968,14 @@ def test_formula_fixes_fill_blank_k_only():
               row(B="異動不處理", K=""), row(B="待收款", K="", G=""), row(B="待收款", K="", E="2026/10/15")]
     assert batch.formula_fixes(values) == [
         {"range": "K2", "values": [['=TEXT(E2,"YYYY/MM/DD")&" "&G2&" "&C2&"--"&J2']]}]
+
+
+def test_fill_note_appends_af():
+    """2026-12 Jenny：有補資料就在 AF 欄註記時間及內容，接在原本內容後面。"""
+    from datetime import datetime
+    values = [["header"], row(B="待收款"), row(B="待收款", AF="2026/12/01 09:00 自公式補：K 公式")]
+    now = datetime(2026, 12, 5, 8, 30)
+    updates = batch.fill_note_updates(values, {2: ["M=2026/12/04", "R=信用卡"], 3: ["O=HR60354613"]}, "檸檬後台", now)
+    assert updates == [
+        {"range": "AF2", "values": [["2026/12/05 08:30 自檸檬後台補：M=2026/12/04、R=信用卡"]]},
+        {"range": "AF3", "values": [["2026/12/01 09:00 自公式補：K 公式\n2026/12/05 08:30 自檸檬後台補：O=HR60354613"]]}]

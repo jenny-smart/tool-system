@@ -308,6 +308,18 @@ def build_cetustek_allowance(params: dict[str, Any]) -> list[str]:
             "--cdp-url", cdp_url, "--rows", ",".join(str(int(row)) for row in selected_rows)]
 
 
+def build_cetustek_invoice_info(params: dict[str, Any]) -> list[str]:
+    """清潔異動發票資料變更（例：刪除發票地址）：查原發票後停在鯨躍畫面人工處理。"""
+    area, cdp_url = _common_invoice_args(params)
+    selected_rows = params.get("selected_rows") or []
+    if not area or area == "全區":
+        raise ValueError("發票資料變更請選擇單一區域")
+    if not selected_rows:
+        raise ValueError("請先勾選要變更發票資料的列")
+    return [sys.executable, "-m", "tools.invoice_center.invoice_info_change", "--area", area,
+            "--cdp-url", cdp_url, "--rows", ",".join(str(int(row)) for row in selected_rows)]
+
+
 def build_cetustek_paper_invoice_pdf(params: dict[str, Any]) -> list[str]:
     area, cdp_url = _common_invoice_args(params)
     month = str(params.get("month") or "").strip()
@@ -896,6 +908,7 @@ register_action("cetustek.download", build_cetustek_download)
 register_action("cetustek.prize_update", build_cetustek_prize_update)
 register_action("cetustek.paper_update", build_cetustek_paper_update)
 register_action("cetustek.allowance", build_cetustek_allowance)
+register_action("cetustek.invoice_info", build_cetustek_invoice_info)
 register_action("cetustek.paper_invoice_pdf", build_cetustek_paper_invoice_pdf)
 register_action("cetustek.serial_import", build_cetustek_serial_import)
 register_action("cetustek.serial_section_query", build_cetustek_serial_section_query)
@@ -964,6 +977,7 @@ ACTION_LABELS = {
     "cetustek.prize_update": "【鯨躍發票】中獎發票更新",
     "cetustek.paper_update": "【鯨躍發票】紙本發票更新",
     "cetustek.allowance": "【鯨躍發票】開立折讓單",
+    "cetustek.invoice_info": "【鯨躍發票】發票資料變更",
     "cetustek.paper_invoice_pdf": "【鯨躍發票】紙本發票PDF建檔",
     "cetustek.serial_import": "【鯨躍發票】電子發票字軌號碼匯入",
     "cetustek.serial_section_query": "【鯨躍發票】電子發票字軌號碼配號",
