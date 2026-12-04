@@ -22,7 +22,8 @@ def test_find_season_by_month():
     assert ca.find_season(ss, "台北", "202612").label == "2026"
     assert ca.find_season(ss, "台北", "202702").label == "2026"
     assert ca.find_season(ss, "台北", "202611") is None
-    assert ca.find_season(ss, "台中", "202612") is None
+    assert ca.find_season(ss, "台中", "202612").label == "2026"
+    assert ca.find_season(ss, "新竹", "202701").phases[2].thresholds == [60, 75, 90]
 
 
 def test_taipei_matches_existing_formula_shape():
@@ -63,3 +64,15 @@ def test_areas_for_user():
 def test_phase_overlap():
     p = ca.Phase(1, date(2026, 12, 15), date(2027, 1, 21))
     assert p.overlaps("202612") and p.overlaps("202701") and not p.overlaps("202702")
+
+
+def test_taichung_and_hsinchu_defaults():
+    ss = seasons()
+    tc = ca.find_season(ss, "台中", "202612")
+    wd, we, ev = ca.part_formulas(tc.phases[1], "台中", 3)
+    assert "IF(N(N3)>=90,CHOOSE(MIN(MAX(N(W3),0),5)+1,35,35,35,45,45,45),IF(N(N3)>=75," in wd
+    assert (we, ev) == ("=AA3", "=AB3")
+    hc = ca.find_season(ss, "新竹", "202612")
+    wd, we, ev = ca.part_formulas(hc.phases[1], "新竹", 3)
+    assert "IF(N(N3)>=120,35,IF(N(N3)>=90,25,IF(N(N3)>=60,15,0)))" in wd
+    assert we == "=X3+CHOOSE(MIN(MAX(N(W3),0),5)+1,45,45,55,55,65,65)" and ev == ""
