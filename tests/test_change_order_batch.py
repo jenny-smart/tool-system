@@ -945,3 +945,14 @@ def test_atm_paid_time_fills_m_and_ac():
     ws.batch_update.assert_called_once_with(
         [{"range": "M2", "values": [["2026/12/03 11:53:08"]]}, {"range": "AC3", "values": [["2026/12/04 10:00:00"]]}],
         value_input_option="USER_ENTERED")
+
+
+def test_every_row_checks_k_note():
+    """2026-12 Jenny：回寫會用到 K 欄，每一列都要確認 K 有資料。"""
+    item = plan(B="待收款", K="", N="800", R="ATM")
+    assert batch.MISSING_K in item["missing"]
+    assert item["actions"] == ["invoice"]  # 開發票照常排，只是列未備妥
+    # 已處理好要回寫的列只提醒一次（回寫系統缺：K 備註）
+    done = plan(B="已退款", K="", R="信用卡", S="1000", AC="2026/10/22")
+    assert sum("K" in m for m in done["missing"]) == 1
+    assert batch.MISSING_K not in plan(B="待收款", N="800", R="ATM")["missing"]

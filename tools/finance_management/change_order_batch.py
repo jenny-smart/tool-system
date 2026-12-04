@@ -289,7 +289,19 @@ def triplicate_blocker(row: list, row_no: int) -> str:
     return ""
 
 
+MISSING_K = "缺 K 欄備註（回寫系統會用到，請先補上）"
+
+
 def plan_row(region: str, row_no: int, row: list) -> Optional[dict[str, Any]]:
+    """2026-12 Jenny：回寫系統會用到 K 欄，盤點／補資料時每一列都先確認 K 欄有資料，空白就列未備妥
+    （不擋折讓單、開發票等前段動作；回寫本來就會因 K 空白而不執行）。"""
+    item = _plan_row(region, row_no, row)
+    if item is not None and not _cell(row, "K") and not any("K 備註" in m or "K 欄" in m for m in item["missing"]):
+        item["missing"].append(MISSING_K)
+    return item
+
+
+def _plan_row(region: str, row_no: int, row: list) -> Optional[dict[str, Any]]:
     """單列盤點結果；不需處理（已回寫、登記日期在起算日前、無訂單編號）回傳 None。"""
     status, order_no = _cell(row, "B"), _cell(row, "G")
     if not order_no or status in IGNORED_STATUSES:
