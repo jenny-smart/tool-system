@@ -575,11 +575,12 @@ def create_raise_sheet(area: str, target_ym: str, run_type: str = "手動") -> d
             prev_roster_spreadsheet_id: roster_spreadsheet_id,
         }
         changed = fix_raise_dependent_formulas(sheets, salary_spreadsheet_id, new_name, end_row, id_map)
+        cleanup_note = apply_cleanup_settings(sheets, salary_spreadsheet_id, new_name, area, target_ym, end_row)
 
         status = "成功"
         message = (
             f"{source_name} → {new_name}｜已清空 B3:H、更新 B3/K欄/N欄"
-            f"（{target_ym[:4]}排班統計表 第{int(target_ym[4:]) + 2}欄）、修正 {changed} 格公式、移至前月左方"
+            f"（{target_ym[:4]}排班統計表 第{int(target_ym[4:]) + 2}欄）、修正 {changed} 格公式、移至前月左方｜{cleanup_note}"
         )
         log(f"完成調薪資料：{message}")
 
@@ -606,6 +607,17 @@ def create_raise_sheet(area: str, target_ym: str, run_type: str = "手動") -> d
         )
 
 
+def apply_cleanup_settings(sheets, spreadsheet_id: str, sheet_name: str, area: str, ym: str, end_row: int) -> str:
+    """套用主控表「大掃除津貼設定」「時數津貼級距」到 O、AA:AF；讀不到設定不影響建表。"""
+    try:
+        from tools.field_management import cleanup_allowance as ca
+        result = ca.apply_to_sheet(sheets, spreadsheet_id, sheet_name, area, ym, end_row)
+        return ca.describe(result)
+    except Exception as exc:
+        log(f"⚠️ 大掃除津貼設定未套用：{exc}")
+        return f"大掃除津貼設定未套用（{exc}）"
+
+
 def repair_raise_sheet(area: str, ym: str, run_type: str = "手動") -> dict[str, Any]:
     """已建立的調薪資料重新套用 N 欄公式與 N(N3) 比較（修正 N 為文字 0 時 O 欄帶出 4560）。"""
     validate_ym(ym)
@@ -618,14 +630,16 @@ def repair_raise_sheet(area: str, ym: str, run_type: str = "手動") -> dict[str
         raise RuntimeError(f"找不到工作表：{sheet_name}")
     end_row = update_raise_hours_column(sheets, salary_spreadsheet_id, sheet_name, ym, roster_spreadsheet_id)
     changed = fix_raise_dependent_formulas(sheets, salary_spreadsheet_id, sheet_name, end_row)
-    message = f"重建 N3:N{end_row}、修正 {changed} 格公式"
+    cleanup_note = apply_cleanup_settings(sheets, salary_spreadsheet_id, sheet_name, area, ym, end_row)
+    message = f"重建 N3:N{end_row}、修正 {changed} 格公式｜{cleanup_note}"
     log(f"修正調薪資料：{sheet_name}｜{message}")
     write_target_log(
         target_spreadsheet_id=salary_spreadsheet_id, system_name=SYSTEM_NAME,
         function_name="修正調薪資料", run_type=run_type, area=area, date=ym,
         target_location=sheet_name, source_file=sheet_name, status="成功", message=message,
     )
-    return {"area": area, "sheet": sheet_name, "rows": max(0, end_row - 2), "changed": changed}
+    return {"area": area, "sheet": sheet_name, "rows": max(0, end_row - 2), "changed": changed,
+            "cleanup": cleanup_note}
 
 
 def convert_raise_sheet_to_values(area: str, ym: str, run_type: str = "手動") -> dict[str, Any]:

@@ -3999,6 +3999,7 @@ SYSTEM_FUNCTIONS_BY_TYPE = {
         "【日排程】一鍵執行外場日排程",
         "【月排程】新增專員名冊",
         "【月排程】新增專員調薪",
+        "【月排程】大掃除津貼設定",
         "【新人排程】104履歷-All",
         "【新人排程】104履歷回覆信",
         "【新人排程】104履歷-雙北專員",
@@ -4137,6 +4138,8 @@ FIELD_SCRIPT_MAP = {
 
 # ── ★ 外場排程系統：月排程／新人排程功能（直接呼叫 Python，不走 subprocess）──
 FIELD_ROSTER_RAISE_FUNCTIONS = ("【月排程】新增專員名冊", "【月排程】新增專員調薪")
+# 2026-12-04 Jenny：大掃除星等／達標加成、每月時數津貼級距 → 調薪資料 O、AA:AF（桃園／新竹只開放 jenny@lemon）
+FIELD_CLEANUP_SETTINGS = "【月排程】大掃除津貼設定"
 FIELD_RESUME_FUNCTIONS = ("【新人排程】104履歷-All", "【新人排程】104履歷回覆信", "【新人排程】104履歷-雙北專員")
 FIELD_PLACEHOLDER_FUNCTIONS = ("【新人排程】新人訓練", "【新人排程】新人入職")
 # 2026-11-26 Jenny：104 每週數據 → 台北名冊 104統計副表／104統計表（排程每週五 04:40；這裡手動排入 Mac Agent）
@@ -4146,7 +4149,7 @@ FIELD_CLAIM_FUNCTIONS = (FIELD_CLAIM_BATCH,)
 FIELD_TRAINEE_FEE_FUNCTIONS = ("【新訓退款】新訓退訓實境費用", "【新訓退款】新訓退訓實境費用已退款")
 FIELD_EXTRA_FUNCTIONS = (
     FIELD_ROSTER_RAISE_FUNCTIONS + FIELD_CLAIM_FUNCTIONS + FIELD_RESUME_FUNCTIONS
-    + FIELD_PLACEHOLDER_FUNCTIONS + FIELD_TRAINEE_FEE_FUNCTIONS + (FIELD_RECRUIT_104_WEEKLY,)
+    + (FIELD_CLEANUP_SETTINGS,) + FIELD_PLACEHOLDER_FUNCTIONS + FIELD_TRAINEE_FEE_FUNCTIONS + (FIELD_RECRUIT_104_WEEKLY,)
 )
 
 # ── ★ 客服排程：功能 → --step 對應表 ───────────────────────
@@ -5542,6 +5545,18 @@ with date_col:
                     key="field_raise_repair_only",
                 )
 
+        elif selected_function == FIELD_CLEANUP_SETTINGS:
+            from tools.field_management import cleanup_allowance_ui
+            cleanup_allowance_ui.render(st.session_state.get("username", ""))
+            st.markdown('<div class="field-label">📆 套用期別（YYYYMM）</div>', unsafe_allow_html=True)
+            period = st.text_input(
+                "期別",
+                value=tw_now_text("%Y%m"),
+                placeholder="例如：202612",
+                label_visibility="collapsed",
+                key="field_cleanup_apply_ym",
+            )
+
         elif selected_function == FIELD_CLAIM_BATCH:
             st.markdown('<div class="field-label">📄 「專員請款」列數範圍</div>', unsafe_allow_html=True)
             r1, r2 = st.columns(2)
@@ -5780,6 +5795,9 @@ with area_col:
         area_select_options = [area for area in ("台北", "台中") if area in area_options]
     if selected_function == "【整合執行】工具包押金（彙整＋打勾＋比對異常＋Y／B1）":
         area_select_options = [area for area in ("全區", "台北", "台中") if area in area_options]
+    if selected_function == FIELD_CLEANUP_SETTINGS:
+        from tools.field_management.cleanup_allowance import areas_for_user
+        area_select_options = areas_for_user(st.session_state.get("username", ""))
     if selected_function == "【財報】台北固定費用請款":
         # 台北固定費用請款只會寫進請款記錄／台北，區域固定台北，不用選。
         area_select_options = ["台北"]
@@ -6803,6 +6821,14 @@ if run_clicked:
                     else:
                         result = roster_raise.create_raise_sheet(selected_area_value, ym)
                         add_log(f"✅ 調薪資料完成｜{result['source']} → {result['new']}", "success")
+
+                elif selected_function == FIELD_CLEANUP_SETTINGS:
+                    from tools.field_management import cleanup_allowance
+                    ym = (period or "").strip()
+                    if selected_area_value not in cleanup_allowance.areas_for_user(st.session_state.get("username", "")):
+                        raise PermissionError(f"沒有 {selected_area_value} 的權限")
+                    result = cleanup_allowance.apply_to_period(selected_area_value, ym)
+                    add_log(f"✅ {selected_area_value} {result['sheet']}｜{cleanup_allowance.describe(result)}", "success")
 
                 elif selected_function == FIELD_CLAIM_BATCH:
                     result = staff_claim.run_claim_batch(
