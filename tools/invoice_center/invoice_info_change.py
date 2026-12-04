@@ -1,7 +1,7 @@
-"""清潔異動「發票資料變更」（例：異動發票--刪除發票地址，沒有三聯）：登入鯨躍 → 開立發票查詢 → 查原發票，
-停在畫面讓人工按「變更發票資料」修改（鯨躍只能改買家名稱／地址／Email／電話／備註，統編鎖住）。
+"""清潔異動「發票異動」：改發票（資料、地址、統編、金額…）只要和三聯無關，登入鯨躍 → 開立發票查詢 → 查原發票，
+停在畫面讓人工處理（鯨躍「變更發票資料」只能改買家名稱／地址／Email／電話／備註；統編、金額要折讓重開）。
 
-2026-12 Jenny：系統不會改就停在發票異動畫面。人工改好後關掉這個分頁＝完成；逾時未關視為未完成。
+2026-12 Jenny：預設停在發票異動畫面。人工處理好後關掉這個分頁＝完成；逾時未關視為未完成。
 """
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ def _wait_closed(page: Page, label: str) -> bool:
             page.wait_for_timeout(1_000)
         except Exception:
             return page.is_closed()
-    print(f"❌ {label} 等候人工變更發票資料逾時（{MANUAL_TIMEOUT // 60} 分鐘），視為未完成", flush=True)
+    print(f"❌ {label} 等候人工處理發票異動逾時（{MANUAL_TIMEOUT // 60} 分鐘），視為未完成", flush=True)
     return False
 
 
@@ -100,10 +100,10 @@ def run(area: str, cdp_url: str, selected_rows: set[int]) -> int:
             found = _search(page, item["invoice"])
             where = f"已查出原發票 {item['invoice']}" if found else f"找不到發票號碼欄位，請自行輸入 {item['invoice']} 查詢"
             print(f"⏸ {label}：{where}。\n"
-                  f"　請在這張發票按「變更發票資料」處理：{item['note'] or '（K 欄空白）'}\n"
+                  f"　請在鯨躍處理這張發票：{item['note'] or '（K 欄空白）'}\n"
                   f"　改好後關掉這個分頁＝完成（{MANUAL_TIMEOUT // 60} 分鐘內）", flush=True)
             if _wait_closed(page, label):
-                print(f"✅ {label}：已關閉分頁，視為發票資料變更完成", flush=True)
+                print(f"✅ {label}：已關閉分頁，視為發票異動處理完成", flush=True)
             else:
                 failed = True
                 break
@@ -111,7 +111,7 @@ def run(area: str, cdp_url: str, selected_rows: set[int]) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="清潔異動發票資料變更：查原發票後停在鯨躍畫面人工處理")
+    parser = argparse.ArgumentParser(description="清潔異動發票異動：查原發票後停在鯨躍畫面人工處理")
     parser.add_argument("--area", required=True)
     parser.add_argument("--cdp-url", default=DEFAULT_CDP_URL)
     parser.add_argument("--rows", required=True)

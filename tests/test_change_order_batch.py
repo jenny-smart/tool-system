@@ -86,9 +86,11 @@ def test_stored_value_and_invoice_rows():
     # 二聯改三聯：資料齊全直接執行，不再需人工
     tri = plan(B="待處理發票", C="異動發票", K="改三聯\n12345678 檸檬清潔有限公司", X="AB12345678", Y="二聯式")
     assert tri["actions"] == ["triplicate"] and not tri["manual"] and not tri["missing"]
-    assert "「三聯」" in plan(B="待處理發票", C="異動發票", K="改金額")["missing"][0]
+    # 2026-12：和三聯無關的改發票 → 停在鯨躍發票異動畫面；沒有原發票號碼列未備妥
+    assert plan(B="待處理發票", C="異動發票", K="改金額")["missing"] == ["缺原發票號碼（X），無法到鯨躍發票異動"]
+    assert plan(B="待處理發票", C="異動發票", K="改金額", X="AB12345678")["actions"] == ["invoice_info"]
     assert "X 欄" in plan(B="待處理發票", C="二聯改三聯", K="12345678 檸檬清潔有限公司", X="", Y="二聯式")["missing"][0]
-    assert plan(B="待處理發票", C="其他")["manual"]
+    assert plan(B="待處理發票", C="其他")["missing"] == ["缺原發票號碼（X），無法到鯨躍發票異動"]
 
 
 def test_run_triplicates_runs_each_row_and_stops_on_failure():
@@ -596,18 +598,11 @@ def test_merged_orders_listed_in_j_note():
 
 
 def test_invoice_amount_correction_rows():
-    # 2026-11 Jenny：K「原發票開立折讓單，重新開立修正發票金額$9000」→ 原票全額折讓＋開修正金額新發票（不論 C 欄）
+    # 2026-12 Jenny：改金額（修正發票金額）和三聯無關 → 不再自動折讓重開，停在鯨躍發票異動畫面人工處理
     k = "原發票開立折讓單，重新開立修正發票金額$9,000"
     item = plan(B="待處理發票", C="專員異動", K=k, X="AB12345678", S="8000")
-    assert item["actions"] == ["correction"] and not item["missing"] and not item["manual"]
-    assert item["amount"] == "9000"
-    assert plan(B="待處理發票", C="專員異動", K=k, S="8000")["missing"] == ["缺原發票號碼（X）"]
-    assert "S" in plan(B="待處理發票", C="專員異動", K=k, X="AB12345678")["missing"][0]
-    two = plan(B="待處理發票", K="修正發票金額$9000；修正發票金額$9500", X="AB12345678", S="8000")
-    assert "唯一" in two["missing"][0] and not two["actions"]
-    # 2026-11-08 台北：沒寫「修正」也算
-    plain = plan(B="待處理發票", C="專員異動", K="原發票開立折讓單，重新開立發票金額$18000", X="AB12345678", S="16000")
-    assert plain["actions"] == ["correction"] and plain["amount"] == "18000"
+    assert item["actions"] == ["invoice_info"] and not item["missing"] and not item["manual"]
+    assert plan(B="待處理發票", C="專員異動", K=k, S="8000")["missing"] == ["缺原發票號碼（X），無法到鯨躍發票異動"]
     assert plan(B="待處理發票", C="車馬費發票", J="車馬費發票$200")["actions"] == ["invoice"]
     # 已開新發票（O）就只回寫
     assert plan(B="待處理發票", K=k, X="AB12345678", S="8000", O="CD12345678")["actions"] == ["sync"]
@@ -899,8 +894,11 @@ def test_triplicate_keyword_only_needs_sanlian():
               "2026/11/24 LC00217726 異動發票--更改三聯 抬頭：田宅工程有限公司 統編：53699764"):
         item = plan(B="待處理發票", C="異動發票", K=k, X="FP56437015", Y="二聯")
         assert item["actions"] == ["triplicate"], (k, item)
+    # 2026-12：沒有三聯的改統編 → 停在鯨躍發票異動畫面
     assert plan(B="待處理發票", C="異動發票", K="抬頭：田宅工程有限公司 統編：53699764",
-                X="FP56437015", Y="二聯")["actions"] == []
+                X="FP56437015", Y="二聯")["actions"] == ["invoice_info"]
+    # K 提到三聯但 C 不是異動發票／二聯改三聯 → 人工確認
+    assert plan(B="待處理發票", C="發票更正統編", K="改三聯 53699764 田宅工程有限公司", X="FP56437015")["manual"]
 
 
 def test_remove_address_only_goes_to_cetustek_invoice_info():
@@ -909,7 +907,7 @@ def test_remove_address_only_goes_to_cetustek_invoice_info():
                 X="FP56437015", Y="二聯")
     assert item["actions"] == ["invoice_info"] and item["missing"] == [] and item["manual"] == []
     assert plan(B="待處理發票", C="異動發票", K="刪除發票地址", X="")["missing"] == [
-        "缺原發票號碼（X），無法到鯨躍變更發票資料"]
+        "缺原發票號碼（X），無法到鯨躍發票異動"]
     # 有三聯的照舊走二聯改三聯
     item = plan(B="待處理發票", C="異動發票", K="改三聯 53699764 田宅工程有限公司／地址刪除",
                 X="FP56437015", Y="二聯")
@@ -979,3 +977,11 @@ def test_fill_note_appends_af():
     assert updates == [
         {"range": "AF2", "values": [["2026/12/05 08:30 自檸檬後台補：M=2026/12/04、R=信用卡"]]},
         {"range": "AF3", "values": [["2026/12/01 09:00 自公式補：K 公式\n2026/12/05 08:30 自檸檬後台補：O=HR60354613"]]}]
+
+
+def test_non_sanlian_invoice_changes_stop_at_cetustek():
+    """2026-12 Jenny：改發票、改統編、改金額，只要和三聯無關都預設停在鯨躍發票異動頁面。"""
+    for c, k in (("發票資料變更", "買家Email改為 a@b.com"), ("發票更正統編", "統編改 12345678"),
+                 ("發票折讓重開", "改金額$5000"), ("異動發票", "刪除發票地址"), ("發票載具變更", "改手機條碼")):
+        item = plan(B="待處理發票", C=c, K=k, X="AB12345678")
+        assert item["actions"] == ["invoice_info"], (c, item)
