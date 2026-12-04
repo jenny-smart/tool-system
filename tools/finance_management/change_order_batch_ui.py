@@ -50,43 +50,22 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
                              default=default_areas(batch.REGIONS, CHANGE_ORDER_DEFAULT_AREAS), key="change_order_batch_regions")
     c_scan, c_fill = st.columns([1, 1])
     if c_scan.button("🔍 盤點", key="change_order_batch_scan", type="primary", use_container_width=True):
-        with st.spinner("讀取各區清潔異動中…"):
-            st.session_state.pop(f"{STATE_KEY}_from", None)
-            st.session_state[STATE_KEY] = batch.scan(regions, log=log)
+        # 盤點也會先補資料（同「清潔異動補資料」），執行中逐步顯示進度
+        st.session_state.pop(f"{STATE_KEY}_from", None)
+        st.session_state.pop(STATE_KEY, None)
+        items = _run_with_progress("盤點", lambda fill_log, progress: batch.scan(regions, log=fill_log, progress=progress), log)
+        if items is not None:
+            st.session_state[STATE_KEY] = items
         reset_select_all("change_order_batch")
     # 2026-12 Jenny：不要預覽，直接補資料（後台：ATM／信用卡收款與退款時間、加收發票、折讓單號碼、改開發票；
     # ATM 工作表回填 M／AC；補 T／Z 公式；ATM 待收款／待退款同步 ATM 工作表）。每日 07:50 排程也會跑
     if c_fill.button("🧩 清潔異動補資料", key="change_order_fill_run", use_container_width=True,
                      help="自檸檬後台補齊空白格（P／Q 除外）、依 ATM 工作表回填收款／退款時間、補 T／Z 公式、"
                           "ATM 待退款／待收款同步 ATM 工作表"):
-        # 2026-12 Jenny：按下去先清掉上次結果，執行中逐步顯示進度，才分得出有沒有在跑／跑完了
-        lines: list[str] = []
-        status = st.status("清潔異動補資料執行中…", expanded=True)
-
-        def fill_log(text: str) -> None:
-            lines.append(str(text))
-            log(text)
-            if "補齊" in text or "ATM 工作表" in text or "回填" in text or str(text).startswith(("⚠️", "❌")):
-                status.write(f"✏️ {text}")
-
-        def progress(text: str) -> None:
-            status.write(f"⏳ {text}" if text.endswith("…") or "開始" in text else f"✅ {text}")
-
-        try:
-            filled_items = batch.fill_and_sync(regions, log=fill_log, progress=progress)
-        except Exception as exc:
-            status.update(label=f"執行失敗：{exc}", state="error", expanded=True)
-            return
-        missing = sum(1 for i in filled_items if i["missing"])
-        written = [line for line in lines if "已自檸檬後台補齊" in line or "已依 ATM 工作表回填" in line
-                   or "已同步 ATM 工作表" in line or "已補 T／Z 公式" in line]
-        errors = [line for line in lines if line.startswith(("⚠️", "❌"))]
-        done_at = datetime.now(ZoneInfo("Asia/Taipei")).strftime("%H:%M:%S")
-        status.update(label=f"清潔異動補資料已完成（{done_at}）：寫入 {len(written)} 項、仍未備妥 {missing} 列",
-                      state="error" if errors else "complete", expanded=True)
-        if not written:
-            status.write("沒有需要補的資料")
-        st.info(f"已完成（{done_at}）：仍未備妥 {missing} 列；要看最新清單請按「盤點」")
+        items = _run_with_progress("清潔異動補資料",
+                                   lambda fill_log, progress: batch.fill_and_sync(regions, log=fill_log, progress=progress), log)
+        if items is not None:
+            st.info(f"仍未備妥 {sum(1 for i in items if i['missing'])} 列；要看最新清單請按「盤點」")
 
     items = st.session_state.get(STATE_KEY)
     if items is None:
@@ -172,6 +151,37 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
             st.session_state.pop(STATE_KEY, None)
         elif do_sync:
             _sync_now(selected, log)
+
+
+def _run_with_progress(title: str, run: Callable, log: Callable[[str], None]):
+    """2026-12 Jenny：按下去先清掉上次結果，執行中逐區逐步顯示進度，跑完標示完成時間及寫入項目。
+    run(fill_log, progress) 回傳盤點結果；失敗回傳 None。"""
+    lines: list[str] = []
+    status = st.status(f"{title}執行中…", expanded=True)
+
+    def fill_log(text: str) -> None:
+        lines.append(str(text))
+        log(text)
+        if "補齊" in text or "ATM 工作表" in text or "回填" in text or "公式" in text or str(text).startswith(("⚠️", "❌")):
+            status.write(f"✏️ {text}")
+
+    def progress(text: str) -> None:
+        status.write(f"⏳ {text}" if text.endswith("…") or "開始" in text else f"✅ {text}")
+
+    try:
+        items = run(fill_log, progress)
+    except Exception as exc:
+        status.update(label=f"{title}失敗：{exc}", state="error", expanded=True)
+        return None
+    written = [line for line in lines if "已自檸檬後台補齊" in line or "已依 ATM 工作表回填" in line
+               or "已同步 ATM 工作表" in line or "已補 T／Z 公式" in line]
+    errors = [line for line in lines if line.startswith(("⚠️", "❌"))]
+    if not written:
+        status.write("沒有需要補的資料")
+    done_at = datetime.now(ZoneInfo("Asia/Taipei")).strftime("%H:%M:%S")
+    status.update(label=f"{title}已完成（{done_at}）：補資料寫入 {len(written)} 項、仍未備妥 {sum(1 for i in items if i['missing'])} 列",
+                  state="error" if errors else "complete", expanded=not items or bool(written or errors))
+    return items
 
 
 def blocked_reason(item: dict) -> str:

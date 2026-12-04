@@ -928,11 +928,20 @@ def scan_region(region: str, fix_formulas: bool = True, log: Callable[[str], Non
 
 
 def scan(regions=None, fix_formulas: bool = True, log: Callable[[str], None] = print,
-         fill_backend: bool = True, sync_atm: bool = True) -> list[dict]:
+         fill_backend: bool = True, sync_atm: bool = True,
+         progress: Optional[Callable[[str], None]] = None) -> list[dict]:
+    """盤點：每區先補資料（後台、T／Z 公式、ATM 工作表回填及同步），再列出各列狀態。"""
     items = []
-    for region in regions or REGIONS:
+    regions = list(regions or REGIONS)
+    for index, region in enumerate(regions, start=1):
+        if progress:
+            progress(f"({index}/{len(regions)}) 【{region}】開始")
         try:
-            items.extend(scan_region(region, fix_formulas, log, fill_backend, sync_atm))
+            found = (scan_region(region, fix_formulas, log, fill_backend, sync_atm, progress=progress)
+                     if progress else scan_region(region, fix_formulas, log, fill_backend, sync_atm))
+            items.extend(found)
+            if progress:
+                progress(f"【{region}】完成：盤點 {len(found)} 列，未備妥 {sum(1 for i in found if i['missing'])} 列")
         except Exception as exc:
             log(f"❌ 【{region}】讀取清潔異動失敗：{exc}")
     return items
