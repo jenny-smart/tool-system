@@ -61,8 +61,16 @@ RAISE_SHEET_SUFFIX = "調薪資料"
 RAISE_IMPORT_MAX_ROW = 150
 RAISE_FORMULA_COL_LETTER = "N"
 RAISE_VALUE_END_COL_LETTER = "AE"
+# 會拿 N 欄（排班時數）比大小的欄位：O 時數津貼、AA:AF 大掃除承攬費
+RAISE_HOURS_DEPENDENT_START = "O"
+RAISE_HOURS_DEPENDENT_END = "AF"
+SCHEDULE_STATS_SHEET = "{year}排班統計表"   # 在名冊檔；B 欄姓名，D 欄起依序 1～12 月
 
-_RAISE_FORMULA_ARG_PATTERN = re.compile(r",\s*(\d+)\s*,\s*false\s*\)", re.IGNORECASE)
+# 公式裡「N3>=190」這類直接比較：Sheets 中文字（含 "0"、""）永遠大於數字，
+# N 欄若是文字就會被判成最高級距（例：O 欄 4560）。改成 N(N3)>=190，文字一律視為 0。
+_HOURS_COMPARE_PATTERN = re.compile(
+    r"(?<!N\()(?<![A-Za-z0-9_$.])(\$?N\$?\d+)(?=\s*(?:>=|<=|<>|>|<|=))"
+)
 
 
 # ────────────────────────────────────────────────────────────
@@ -402,52 +410,121 @@ def update_raise_core_formulas(
     write_values(sheets, spreadsheet_id, f"'{sheet_name}'!K3:K{last_row}", k_formulas)
 
 
-def update_raise_formula_column_and_clear_zero(
+def raise_hours_formula(row: int, roster_spreadsheet_id: str, ym: str) -> str:
+    """N 欄排班時數：期別年度的名冊檔「{YYYY}排班統計表」，欄位＝月份＋2（B:Z 中 D 欄是 1 月）。
+
+    - 一律轉成數字：文字「0」、空白、找不到人（#N/A）都變成數字 0
+      （文字跟數字比大小時文字永遠比較大，O 欄才會誤判成 4560）
+    - IMPORTRANGE 尚未授權（#REF!）等其他錯誤照樣顯示，才不會整欄默默變 0
+    """
+    year, month = int(ym[:4]), int(ym[4:6])
+    sheet = SCHEDULE_STATS_SHEET.format(year=year)
+    lookup = (
+        f'VLOOKUP($B{row},IMPORTRANGE("{roster_spreadsheet_id}","{sheet}!$B:$Z"),{month + 2},FALSE)'
+    )
+    return f'=LET(h,IFNA({lookup},0),IF(ISERROR(h),h,IFERROR(VALUE(h&""),0)))'
+
+
+def harden_hours_compare(formula: Any) -> Any:
+    """N3>=190 → N(N3)>=190（可重複執行，不會包兩層）。非公式原樣回傳。"""
+    if not isinstance(formula, str) or not formula.startswith("="):
+        return formula
+    return _HOURS_COMPARE_PATTERN.sub(lambda m: f"N({m.group(1)})", formula)
+
+
+def direct_self_refs(formula: Any, own_spreadsheet_id: str) -> Any:
+    """IMPORTRANGE 抓同一份檔案的分頁 → 直接參照（例：I/J 場次和時數），換年不用再改 ID。"""
+    if not isinstance(formula, str) or not formula.startswith("=") or not own_spreadsheet_id:
+        return formula
+    pattern = re.compile(
+        r'IMPORTRANGE\(\s*"' + re.escape(own_spreadsheet_id) + r'"\s*,\s*"\'?([^"!\']+)\'?!([^"]+)"\s*\)',
+        re.IGNORECASE,
+    )
+    return pattern.sub(lambda m: f"'{m.group(1)}'!{m.group(2)}", formula)
+
+
+def replace_file_ids(formula: Any, id_map: dict[str, str]) -> Any:
+    if not isinstance(formula, str) or not formula.startswith("="):
+        return formula
+    for old, new in id_map.items():
+        if old and new and old != new:
+            formula = formula.replace(old, new)
+    return formula
+
+
+def update_raise_hours_column(
     sheets,
     spreadsheet_id: str,
     sheet_name: str,
+    target_ym: str,
+    roster_spreadsheet_id: str,
     target_col_letter: str = RAISE_FORMULA_COL_LETTER,
-) -> None:
+) -> int:
+    """依期別重建 N 欄公式（不再沿用上期公式 +1，跨年才會換到新年度名冊、欄位回到 1 月）。"""
     end_row = get_raise_last_row_by_column_b(sheets, spreadsheet_id, sheet_name)
     if end_row < 3:
-        return
+        return 0
+    formulas = [[raise_hours_formula(row, roster_spreadsheet_id, target_ym)] for row in range(3, end_row + 1)]
+    write_values(
+        sheets, spreadsheet_id, f"'{sheet_name}'!{target_col_letter}3:{target_col_letter}{end_row}", formulas
+    )
+    return end_row
 
-    range_name = f"'{sheet_name}'!{target_col_letter}3:{target_col_letter}{end_row}"
-    row_count = end_row - 2
 
-    formulas = get_values(sheets, spreadsheet_id, range_name, value_render_option="FORMULA")
-    formulas = (formulas + [[] for _ in range(row_count - len(formulas))])[:row_count]
+def fix_raise_dependent_formulas(
+    sheets,
+    spreadsheet_id: str,
+    sheet_name: str,
+    end_row: int,
+    id_map: dict[str, str] | None = None,
+) -> int:
+    """O:AF 的 N 欄比較改成 N(N3)；A:AF 公式中上一年度檔案 ID 換成本年度，
+    IMPORTRANGE 抓本檔分頁改直接參照。只寫有變動的格子。"""
+    if end_row < 3:
+        return 0
+    rng = f"'{sheet_name}'!A3:{RAISE_HOURS_DEPENDENT_END}{end_row}"
+    rows = get_values(sheets, spreadsheet_id, rng, value_render_option="FORMULA")
+    first_dep = _col_index(RAISE_HOURS_DEPENDENT_START)
+    last_dep = _col_index(RAISE_HOURS_DEPENDENT_END)
 
-    updated: list[list[Any]] = []
-    for row in formulas:
-        f = row[0] if row else ""
-        if not f:
-            updated.append([""])
-            continue
+    data = []
+    for r_offset, row in enumerate(rows):
+        for c, original in enumerate(row):
+            if c == _col_index(RAISE_FORMULA_COL_LETTER):
+                continue  # N 欄剛重建過
+            new = direct_self_refs(replace_file_ids(original, id_map or {}), spreadsheet_id)
+            if first_dep <= c <= last_dep:
+                new = harden_hours_compare(new)
+            if new != original:
+                data.append({
+                    "range": f"'{sheet_name}'!{_col_letter(c)}{r_offset + 3}",
+                    "values": [[new]],
+                })
 
-        new_formula = _RAISE_FORMULA_ARG_PATTERN.sub(
-            lambda m: f",{int(m.group(1)) + 1},false)", f
-        )
-        updated.append([new_formula])
-
-    write_values(sheets, spreadsheet_id, range_name, updated)
-
-    displays = get_values(sheets, spreadsheet_id, range_name, value_render_option="FORMATTED_VALUE")
-    displays = (displays + [[] for _ in range(row_count - len(displays))])[:row_count]
-
-    ranges_to_clear = []
-    for i, row in enumerate(displays):
-        value = str(row[0]).strip() if row else ""
-        if value == "0":
-            ranges_to_clear.append(f"'{sheet_name}'!{target_col_letter}{i + 3}")
-
-    if ranges_to_clear:
+    for i in range(0, len(data), 500):
         execute_with_retry(
-            sheets.spreadsheets().values().batchClear(
+            sheets.spreadsheets().values().batchUpdate(
                 spreadsheetId=spreadsheet_id,
-                body={"ranges": ranges_to_clear},
+                body={"valueInputOption": "USER_ENTERED", "data": data[i:i + 500]},
             )
         )
+    return len(data)
+
+
+def _col_index(letters: str) -> int:
+    n = 0
+    for ch in letters:
+        n = n * 26 + ord(ch.upper()) - 64
+    return n - 1
+
+
+def _col_letter(index: int) -> str:
+    index += 1
+    out = ""
+    while index:
+        index, rem = divmod(index - 1, 26)
+        out = chr(65 + rem) + out
+    return out
 
 
 def create_raise_sheet(area: str, target_ym: str, run_type: str = "手動") -> dict[str, Any]:
@@ -468,6 +545,7 @@ def create_raise_sheet(area: str, target_ym: str, run_type: str = "手動") -> d
         salary_spreadsheet_id, source_spreadsheet_id = resolve_year_files(
             salary_spreadsheet_id, target_ym, prev_ym
         )
+        prev_roster_spreadsheet_id = year_file_id(roster_spreadsheet_id, prev_ym)
         roster_spreadsheet_id = year_file_id(roster_spreadsheet_id, target_ym)
         sheets = get_sheets_service()
         props_list = get_sheet_props_list(sheets, salary_spreadsheet_id)
@@ -488,10 +566,21 @@ def create_raise_sheet(area: str, target_ym: str, run_type: str = "手動") -> d
         update_raise_core_formulas(
             sheets, salary_spreadsheet_id, new_name, target_ym, prev_ym, roster_spreadsheet_id
         )
-        update_raise_formula_column_and_clear_zero(sheets, salary_spreadsheet_id, new_name)
+        end_row = update_raise_hours_column(
+            sheets, salary_spreadsheet_id, new_name, target_ym, roster_spreadsheet_id
+        )
+        # 跨年度：上期工作表的公式還指著上一年度的薪資檔／名冊檔（例：I/J 場次和時數）
+        id_map = {
+            source_spreadsheet_id: salary_spreadsheet_id,
+            prev_roster_spreadsheet_id: roster_spreadsheet_id,
+        }
+        changed = fix_raise_dependent_formulas(sheets, salary_spreadsheet_id, new_name, end_row, id_map)
 
         status = "成功"
-        message = f"{source_name} → {new_name}｜已清空 B3:H、更新 B3/K欄/N欄、移至前月左方"
+        message = (
+            f"{source_name} → {new_name}｜已清空 B3:H、更新 B3/K欄/N欄"
+            f"（{target_ym[:4]}排班統計表 第{int(target_ym[4:]) + 2}欄）、修正 {changed} 格公式、移至前月左方"
+        )
         log(f"完成調薪資料：{message}")
 
         return {"area": area, "source": source_name, "new": new_name}
@@ -515,6 +604,28 @@ def create_raise_sheet(area: str, target_ym: str, run_type: str = "手動") -> d
             status=status,
             message=message,
         )
+
+
+def repair_raise_sheet(area: str, ym: str, run_type: str = "手動") -> dict[str, Any]:
+    """已建立的調薪資料重新套用 N 欄公式與 N(N3) 比較（修正 N 為文字 0 時 O 欄帶出 4560）。"""
+    validate_ym(ym)
+    cfg = load_system_config(SYSTEM_NAME)
+    sheet_name = f"{ym}{RAISE_SHEET_SUFFIX}"
+    salary_spreadsheet_id = year_file_id(get_spreadsheet_id(cfg, "salary", area), ym)
+    roster_spreadsheet_id = year_file_id(get_spreadsheet_id(cfg, "roster", area), ym)
+    sheets = get_sheets_service()
+    if not find_sheet_props(get_sheet_props_list(sheets, salary_spreadsheet_id), sheet_name):
+        raise RuntimeError(f"找不到工作表：{sheet_name}")
+    end_row = update_raise_hours_column(sheets, salary_spreadsheet_id, sheet_name, ym, roster_spreadsheet_id)
+    changed = fix_raise_dependent_formulas(sheets, salary_spreadsheet_id, sheet_name, end_row)
+    message = f"重建 N3:N{end_row}、修正 {changed} 格公式"
+    log(f"修正調薪資料：{sheet_name}｜{message}")
+    write_target_log(
+        target_spreadsheet_id=salary_spreadsheet_id, system_name=SYSTEM_NAME,
+        function_name="修正調薪資料", run_type=run_type, area=area, date=ym,
+        target_location=sheet_name, source_file=sheet_name, status="成功", message=message,
+    )
+    return {"area": area, "sheet": sheet_name, "rows": max(0, end_row - 2), "changed": changed}
 
 
 def convert_raise_sheet_to_values(area: str, ym: str, run_type: str = "手動") -> dict[str, Any]:
@@ -596,7 +707,7 @@ def main() -> None:
     parser.add_argument(
         "--action",
         required=True,
-        choices=["create-roster", "create-raise", "convert-raise"],
+        choices=["create-roster", "create-raise", "convert-raise", "repair-raise"],
     )
     parser.add_argument("--area", required=True, choices=["台北", "台中"])
     parser.add_argument("--ym", required=True, help="期別，格式：YYYYMM")
@@ -607,6 +718,8 @@ def main() -> None:
         result = create_roster_sheet(args.area, args.ym, args.run_type)
     elif args.action == "create-raise":
         result = create_raise_sheet(args.area, args.ym, args.run_type)
+    elif args.action == "repair-raise":
+        result = repair_raise_sheet(args.area, args.ym, args.run_type)
     else:
         result = convert_raise_sheet_to_values(args.area, args.ym, args.run_type)
 

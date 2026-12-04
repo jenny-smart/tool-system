@@ -5533,7 +5533,14 @@ with date_col:
             if selected_function == "【月排程】新增專員名冊":
                 st.caption("複製上期「YYYYMM專員名冊」為新期別，並把離職人員移到「離職名冊」")
             else:
-                st.caption("複製上期「YYYYMM調薪資料」為新期別，重建 B3 IMPORTRANGE、K 欄、N 欄公式")
+                st.caption(
+                    "複製上期「YYYYMM調薪資料」為新期別，重建 B3 IMPORTRANGE、K 欄、N 欄公式"
+                    "（N 欄依期別年度的名冊「YYYY排班統計表」並一律轉成數字；O、AA:AF 改用 N(N3) 比較；I/J 改直接參照本檔「場次和時數」）"
+                )
+                raise_repair_only = st.checkbox(
+                    "期別已建立：只修正 N 欄與 O/AA:AF 公式（不複製新表）",
+                    key="field_raise_repair_only",
+                )
 
         elif selected_function == FIELD_CLAIM_BATCH:
             st.markdown('<div class="field-label">📄 「專員請款」列數範圍</div>', unsafe_allow_html=True)
@@ -6784,6 +6791,13 @@ if run_clicked:
                         add_log(
                             f"✅ 專員名冊完成｜{result['source']} → {result['new']}｜"
                             f"離職名冊新增 {result['moved']} 筆",
+                            "success",
+                        )
+                    elif st.session_state.get("field_raise_repair_only"):
+                        result = roster_raise.repair_raise_sheet(selected_area_value, ym)
+                        add_log(
+                            f"✅ 調薪資料公式已修正｜{result['sheet']}｜{result['rows']} 列、"
+                            f"修正 {result['changed']} 格",
                             "success",
                         )
                     else:
