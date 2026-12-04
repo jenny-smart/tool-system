@@ -1,7 +1,9 @@
 """【整合執行】清潔異動已備妥：盤點 → 勾選 → 一次排入本機 Agent → 回寫系統。"""
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Callable
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
@@ -57,19 +59,34 @@ def render(create_task: Callable, log: Callable[[str], None], username: str = ""
     if c_fill.button("🧩 清潔異動補資料", key="change_order_fill_run", use_container_width=True,
                      help="自檸檬後台補齊空白格（P／Q 除外）、依 ATM 工作表回填收款／退款時間、補 T／Z 公式、"
                           "ATM 待退款／待收款同步 ATM 工作表"):
+        # 2026-12 Jenny：按下去先清掉上次結果，執行中逐步顯示進度，才分得出有沒有在跑／跑完了
         lines: list[str] = []
+        status = st.status("清潔異動補資料執行中…", expanded=True)
 
         def fill_log(text: str) -> None:
             lines.append(str(text))
             log(text)
+            if "補齊" in text or "ATM 工作表" in text or "回填" in text or str(text).startswith(("⚠️", "❌")):
+                status.write(f"✏️ {text}")
 
-        with st.spinner("讀取清潔異動並查詢檸檬後台中…"):
-            filled_items = batch.fill_and_sync(regions, log=fill_log)
+        def progress(text: str) -> None:
+            status.write(f"⏳ {text}" if text.endswith("…") or "開始" in text else f"✅ {text}")
+
+        try:
+            filled_items = batch.fill_and_sync(regions, log=fill_log, progress=progress)
+        except Exception as exc:
+            status.update(label=f"執行失敗：{exc}", state="error", expanded=True)
+            return
         missing = sum(1 for i in filled_items if i["missing"])
-        result = [line for line in lines if "補齊" in line or "ATM 工作表" in line or "回填" in line
-                  or line.startswith(("⚠️", "❌", "　"))]
-        st.info(f"已完成：仍未備妥 {missing} 列；要看最新清單請按「盤點」")
-        st.code("\n".join(result) or "沒有需要補齊或同步的資料", language=None)
+        written = [line for line in lines if "已自檸檬後台補齊" in line or "已依 ATM 工作表回填" in line
+                   or "已同步 ATM 工作表" in line or "已補 T／Z 公式" in line]
+        errors = [line for line in lines if line.startswith(("⚠️", "❌"))]
+        done_at = datetime.now(ZoneInfo("Asia/Taipei")).strftime("%H:%M:%S")
+        status.update(label=f"清潔異動補資料已完成（{done_at}）：寫入 {len(written)} 項、仍未備妥 {missing} 列",
+                      state="error" if errors else "complete", expanded=True)
+        if not written:
+            status.write("沒有需要補的資料")
+        st.info(f"已完成（{done_at}）：仍未備妥 {missing} 列；要看最新清單請按「盤點」")
 
     items = st.session_state.get(STATE_KEY)
     if items is None:

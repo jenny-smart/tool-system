@@ -868,19 +868,25 @@ def sync_atm_sheet(region: str, values: list[list], log: Callable[[str], None] =
 
 
 def scan_region(region: str, fix_formulas: bool = True, log: Callable[[str], None] = print,
-                fill_backend: bool = True, sync_atm: bool = True, dry_run: bool = False) -> list[dict]:
-    """dry_run：只預覽會補的資料／會新增的 ATM 列，不寫入任何試算表（也不補 T／Z 公式）。"""
+                fill_backend: bool = True, sync_atm: bool = True, dry_run: bool = False,
+                progress: Optional[Callable[[str], None]] = None) -> list[dict]:
+    """dry_run：只預覽會補的資料／會新增的 ATM 列，不寫入任何試算表（也不補 T／Z 公式）。
+    progress：執行中步驟（給畫面顯示進度；不進排程紀錄）。"""
+    step = progress or (lambda _text: None)
+    step(f"【{region}】讀取清潔異動…")
     ws = _change_order().get_worksheet(region)
     values = ws.get_all_values()
     if dry_run:
         fix_formulas = False
     if fill_backend:
+        step(f"【{region}】查詢檸檬後台補空白格…")
         try:
             if fill_from_backend(region, ws, values, log, dry_run=dry_run) and not dry_run:
                 values = ws.get_all_values()
         except Exception as exc:
             log(f"⚠️ 【{region}】自檸檬後台補齊失敗：{_error_text(exc)}")
     if fix_formulas:
+        step(f"【{region}】補 T／Z 公式…")
         try:
             z_formulas = ws.get("Z1:Z", value_render_option="FORMULA")
         except Exception:
@@ -891,6 +897,7 @@ def scan_region(region: str, fix_formulas: bool = True, log: Callable[[str], Non
             log(f"【{region}】已補 T／Z 公式 {len(updates)} 格")
             values = ws.get_all_values()
     if sync_atm:
+        step(f"【{region}】依 ATM 工作表回填收款／退款時間、同步 ATM 工作表…")
         try:
             if fill_from_atm(region, ws, values, log, dry_run=dry_run) and not dry_run:
                 values = ws.get_all_values()
@@ -1305,13 +1312,20 @@ def scheduled_scan(log: Callable[[str], None] = print) -> int:
     return 0
 
 
-def fill_and_sync(regions=None, log: Callable[[str], None] = print, dry_run: bool = False) -> list[dict]:
+def fill_and_sync(regions=None, log: Callable[[str], None] = print, dry_run: bool = False,
+                  progress: Optional[Callable[[str], None]] = None) -> list[dict]:
     """【整合執行】清潔異動「補齊＋同步 ATM」按鈕（2026-11-12 Jenny）：自後台補齊＋補 T／Z 公式＋同步 ATM 工作表；
     dry_run 只列出會補的內容／會新增的 ATM 列，不寫入。回傳盤點結果（給畫面顯示仍未備妥的列）。"""
     items = []
-    for region in regions or REGIONS:
+    regions = list(regions or REGIONS)
+    for index, region in enumerate(regions, start=1):
+        if progress:
+            progress(f"({index}/{len(regions)}) 【{region}】開始")
         try:
-            items.extend(scan_region(region, log=log, dry_run=dry_run))
+            found = scan_region(region, log=log, dry_run=dry_run, progress=progress)
+            items.extend(found)
+            if progress:
+                progress(f"【{region}】完成：盤點 {len(found)} 列，未備妥 {sum(1 for i in found if i['missing'])} 列")
         except Exception as exc:
             log(f"❌ 【{region}】讀取清潔異動失敗：{exc}")
     return items
