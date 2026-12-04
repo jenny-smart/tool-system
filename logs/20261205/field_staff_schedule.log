@@ -1,0 +1,32 @@
+📋 log_spreadsheet_id 已從設定檔載入
+📝 外場排程打卡：外場專員班表 / running
+Command: /opt/hostedtoolcache/Python/3.11.18/x64/bin/python -u -m tools.field_management.staff_schedule --date 20261205 --system-name 外場排程系統 --run-type 排程
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[2026-12-05 02:12:52] 開始處理專員班表：20261205專員班表-台北
+🔄 Jenny OAuth 已將來源 Excel 轉成暫存 Google Sheet：1wkqlLzsW7jSLPR-P8MG10sNU3fvzl1eP-9Rzjv-QCUs
+🗑️ 已刪除來源暫存 Google Sheet：1wkqlLzsW7jSLPR-P8MG10sNU3fvzl1eP-9Rzjv-QCUs
+[2026-12-05 02:13:01] 更新專員班表分頁名稱：專員班表查詢本月_1204 → 專員班表查詢本月_1205
+[2026-12-05 02:13:01] 專員班表分頁名稱更新完成：專員班表查詢本月_1205
+[2026-12-05 02:13:03] 完成：20261205專員班表-台北.xls → '專員班表查詢本月_1205'!A:G / rows=1494
+[2026-12-05 02:13:04] 開始處理專員班表：20270105專員班表-台北
+🔄 Jenny OAuth 已將來源 Excel 轉成暫存 Google Sheet：1mVy2Jv3Uidl0uLV9QmpjtsLuel6bTZqkpC2De1Z6C5M
+🗑️ 已刪除來源暫存 Google Sheet：1mVy2Jv3Uidl0uLV9QmpjtsLuel6bTZqkpC2De1Z6C5M
+[2026-12-05 02:13:16] 更新專員班表分頁名稱：專員班表查詢次月_1204 → 專員班表查詢次月_1205
+[2026-12-05 02:13:16] 專員班表分頁名稱更新完成：專員班表查詢次月_1205
+[2026-12-05 02:13:17] 完成：20270105專員班表-台北.xls → '專員班表查詢次月_1205'!A:G / rows=939
+[2026-12-05 02:13:20] 開始處理專員班表：20261205專員班表-台中
+🔄 Jenny OAuth 已將來源 Excel 轉成暫存 Google Sheet：1mKWugqRyx78D28a3Seg0GoEojLKzLvhwRa6f6xQTTwU
+🗑️ 已刪除來源暫存 Google Sheet：1mKWugqRyx78D28a3Seg0GoEojLKzLvhwRa6f6xQTTwU
+[2026-12-05 02:13:29] 更新專員班表分頁名稱：專員班表查詢本月_1204 → 專員班表查詢本月_1205
+[2026-12-05 02:13:30] 專員班表分頁名稱更新完成：專員班表查詢本月_1205
+[2026-12-05 02:13:30] 完成：20261205專員班表-台中.xls → '專員班表查詢本月_1205'!A:G / rows=271
+[2026-12-05 02:13:33] 開始處理專員班表：20270105專員班表-台中
+🔄 Jenny OAuth 已將來源 Excel 轉成暫存 Google Sheet：11cOmx1Puy_qR7NHU1g6SiRgvFkHULenw1xhiike4pHQ
+🗑️ 已刪除來源暫存 Google Sheet：11cOmx1Puy_qR7NHU1g6SiRgvFkHULenw1xhiike4pHQ
+[2026-12-05 02:13:41] 更新專員班表分頁名稱：專員班表查詢次月_1204 → 專員班表查詢次月_1205
+[2026-12-05 02:13:42] 專員班表分頁名稱更新完成：專員班表查詢次月_1205
+[2026-12-05 02:13:42] 完成：20270105專員班表-台中.xls → '專員班表查詢次月_1205'!A:G / rows=234
+[2026-12-05 02:13:43] staff_schedule.py 全部完成
+
+📝 外場排程打卡：外場專員班表 / success
+field_management scheduler 全部完成
