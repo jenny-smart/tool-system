@@ -1,5 +1,11 @@
-"""清潔異動「發票異動」：改發票（資料、地址、統編、金額…）只要和三聯無關，登入鯨躍 → 開立發票查詢 → 查原發票，
-停在畫面讓人工處理（鯨躍「變更發票資料」只能改買家名稱／地址／Email／電話／備註；統編、金額要折讓重開）。
+"""清潔異動「發票異動」：改發票（資料、地址、統編、金額…）只要和三聯無關 →
+登入鯨躍 → 電子發票作業 > 發票異動（invoiceadjust.jsp）→ 輸入原發票號碼（當期）搜尋 →
+依 J／K 欄內容按對應按鈕並預填，停在視窗讓人工確認後按「儲存」：
+  - 改統編／公司名稱（抬頭）→「變更統編、名稱」：預填 8 碼統編、公司名稱
+  - 改金額 →「變更發票金額」：預填 總計、應稅銷售額（總計/1.05 四捨五入）、稅額（總計−銷售額）
+  - 其他（地址、Email、電話、備註…）→「變更發票資料」：刪除地址時清空買家地址
+  看不出要改什麼就停在發票資料畫面，由人工選按鈕。
+鯨躍限制：只有當期發票能異動（申報到期日前一日為止），查不到就停在搜尋畫面。
 
 2026-12 Jenny：預設停在發票異動畫面。人工處理好後關掉這個分頁＝完成；逾時未關視為未完成。
 """
@@ -9,6 +15,7 @@ import argparse
 import re
 import time
 from contextlib import ExitStack
+from decimal import ROUND_HALF_UP, Decimal
 
 from playwright.sync_api import Page, sync_playwright
 
@@ -16,12 +23,17 @@ from tools.invoice_center.cetustek_login_only import load_accounts
 from tools.invoice_center.chrome_cdp import DEFAULT_CDP_URL, connect_existing_chrome
 from tools.lemon_backend.stored_value_sheet import get_worksheet
 
-INVOICE_QUERY_URL = "https://www.ei.com.tw/InvoiceRent/invoicequery.jsp"
+INVOICE_ADJUST_URL = "https://www.ei.com.tw/InvoiceRent/invoiceadjust.jsp"
 INVOICE_RE = re.compile(r"[A-Z]{2}\d{8}")
 MANUAL_TIMEOUT = 20 * 60
-# 開立發票查詢頁的發票號碼欄位（實際 id 未確認，依序嘗試；都找不到就停在查詢頁讓人工輸入）
-INVOICE_INPUT_SELECTORS = ("#invoicenumber", "#invoiceNumber", "#invoiceno", "#invoice_no",
-                           "input[name='invoicenumber']", "input[name='invoiceno']")
+
+BUTTON_TAX_ID = "變更統編、名稱"
+BUTTON_INFO = "變更發票資料"
+BUTTON_AMOUNT = "變更發票金額"
+
+_ADDRESS_DELETE_RE = re.compile(r"地址\s*(?:要|需|請)?\s*(?:刪除|移除|拿掉|不要)|(?:刪除|移除|拿掉)\s*(?:發票)?\s*地址")
+_AMOUNT_RE = re.compile(r"(?:金額|總計|總額|含稅)[^\d$]{0,8}\$?\s*([\d,]+)")
+_TAX_ID_HINT_RE = re.compile(r"統編|統一編號|抬頭|公司名稱|買方名稱|買家名稱")
 
 
 def _cell(row: list, index: int) -> str:
@@ -31,39 +43,94 @@ def _cell(row: list, index: int) -> str:
 def row_info(values: list[list], sheet_row: int) -> dict:
     row = values[sheet_row - 1] if 0 < sheet_row <= len(values) else []
     return {"sheet_row": sheet_row, "order_no": _cell(row, 6), "customer": _cell(row, 7),
-            "note": _cell(row, 10) or _cell(row, 9), "invoice": _cell(row, 23).upper()}
+            "note": " ".join(x for x in (_cell(row, 9), _cell(row, 10)) if x), "invoice": _cell(row, 23).upper()}
 
 
-def _fill_invoice_number(page: Page, invoice_no: str) -> bool:
-    for selector in INVOICE_INPUT_SELECTORS:
-        field = page.locator(selector)
+def amount_fields(total: int) -> dict[str, str]:
+    """總計 → 應稅銷售額、稅額、總計（稅率 5%，各欄整數，銷售額＋稅額＝總計）。"""
+    sales = int((Decimal(total) / Decimal("1.05")).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    return {"應稅銷售額": str(sales), "稅額": str(total - sales), "總計": str(total)}
+
+
+def plan_change(text: str) -> dict:
+    """J／K 欄內容 → 要按的按鈕及預填欄位。button 空白＝看不出來，停在發票資料畫面讓人工選。"""
+    text = str(text or "")
+    if _TAX_ID_HINT_RE.search(text):
+        from tools.invoice_center.triplicate import _buyer_anywhere, _buyer_from_labels
+
+        fill: dict[str, str] = {}
+        found = _buyer_from_labels(text) or _buyer_anywhere(text)
+        if found:
+            tax_id, name = found
+            fill["買家統編"] = tax_id
+            name = re.split(r"\s*[/／，,；;]\s*|地址", str(name))[0].strip()
+            if name:
+                fill["買家名稱"] = name
+        return {"button": BUTTON_TAX_ID, "fill": fill}
+    amounts = list(dict.fromkeys(int(a.replace(",", "")) for a in _AMOUNT_RE.findall(text)))
+    if amounts or re.search(r"改\s*金額|修正.*金額|金額.*(?:錯|改|修正)", text):
+        return {"button": BUTTON_AMOUNT, "fill": amount_fields(amounts[-1]) if len(amounts) == 1 else {}}
+    if _ADDRESS_DELETE_RE.search(text):
+        return {"button": BUTTON_INFO, "fill": {"買家地址": ""}}
+    if re.search(r"地址|Email|E-mail|信箱|電話|備註|名稱", text, re.I):
+        return {"button": BUTTON_INFO, "fill": {}}
+    return {"button": "", "fill": {}}
+
+
+def _visible_input_in_row(page: Page, label: str):
+    """視窗裡標籤為 label 的那一列的輸入框（只認看得到的、標籤完全相同的列）。"""
+    rows = page.locator("tr").filter(has=page.locator("th, td", has_text=re.compile(rf"^\s*{re.escape(label)}")))
+    for index in range(rows.count() - 1, -1, -1):  # 視窗在頁面後面，從後面找
+        row = rows.nth(index)
+        if not row.is_visible():
+            continue
+        field = row.locator("input[type='text'], input:not([type]), textarea")
         if field.count() and field.first.is_visible():
-            field.first.fill(invoice_no)
-            return True
-    # 依欄位標籤「發票號碼」找同一列的輸入框
-    row = page.locator("tr").filter(has=page.get_by_text(re.compile(r"^\s*發票號碼"))).first
-    if row.count():
-        field = row.locator("input[type='text'], input:not([type])").first
-        if field.count() and field.is_visible():
-            field.fill(invoice_no)
+            return field.first
+    return None
+
+
+def _click_text(page: Page, label: str) -> bool:
+    controls = page.locator("a, button, input[type='button'], input[type='submit']").filter(has_text=label)
+    for index in range(controls.count()):
+        control = controls.nth(index)
+        if control.is_visible():
+            control.click()
             return True
     return False
 
 
 def _search(page: Page, invoice_no: str) -> bool:
-    page.goto(INVOICE_QUERY_URL, wait_until="domcontentloaded")
-    if not _fill_invoice_number(page, invoice_no):
+    page.goto(INVOICE_ADJUST_URL, wait_until="domcontentloaded")
+    field = _visible_input_in_row(page, "發票號碼")
+    if field is None:
         return False
-    button = page.locator("a[onclick='queryInvoiceList();']")
-    if button.count():
-        button.first.click()
-    else:
-        page.get_by_text("搜尋", exact=False).first.click()
+    field.fill(invoice_no)
+    if not _click_text(page, "搜尋"):
+        field.press("Enter")
     try:
-        page.wait_for_load_state("networkidle", timeout=15_000)
+        page.get_by_text("發票資料", exact=False).first.wait_for(state="visible", timeout=15_000)
+        return invoice_no in page.locator("body").inner_text()
     except Exception:
-        pass
-    return True
+        return False
+
+
+def _apply(page: Page, change: dict) -> list[str]:
+    """按對應按鈕並預填；回傳預填結果說明。"""
+    if not change["button"]:
+        return []
+    if not _click_text(page, change["button"]):
+        return [f"找不到「{change['button']}」按鈕，請自行點選"]
+    page.wait_for_timeout(800)
+    done = []
+    for label, value in change["fill"].items():
+        field = _visible_input_in_row(page, label)
+        if field is None:
+            done.append(f"找不到「{label}」欄位，請自行填寫{f'：{value}' if value else ''}")
+            continue
+        field.fill(value)
+        done.append(f"{label}已{'清空' if value == '' else f'填入 {value}'}")
+    return done
 
 
 def _wait_closed(page: Page, label: str) -> bool:
@@ -97,11 +164,17 @@ def run(area: str, cdp_url: str, selected_rows: set[int]) -> int:
             label = f"第 {item['sheet_row']} 列 {item['order_no']} {item['customer']}"
             page = context.new_page()  # 另開分頁：人工改完關掉這個分頁＝完成，不影響登入分頁
             page.bring_to_front()
-            found = _search(page, item["invoice"])
-            where = f"已查出原發票 {item['invoice']}" if found else f"找不到發票號碼欄位，請自行輸入 {item['invoice']} 查詢"
-            print(f"⏸ {label}：{where}。\n"
-                  f"　請在鯨躍處理這張發票：{item['note'] or '（K 欄空白）'}\n"
-                  f"　改好後關掉這個分頁＝完成（{MANUAL_TIMEOUT // 60} 分鐘內）", flush=True)
+            change = plan_change(item["note"])
+            if _search(page, item["invoice"]):
+                steps = _apply(page, change)
+                where = (f"已開「{change['button']}」" + (f"（{'；'.join(steps)}）" if steps else "")
+                         if change["button"] else "已查出發票，看不出要改什麼，請自行選「變更統編、名稱／變更發票資料／變更發票金額」")
+            else:
+                where = (f"查不到 {item['invoice']}（只有當期發票能異動），已停在發票異動頁，"
+                         "請確認發票號碼或改用折讓重開")
+            print(f"⏸ {label}｜原發票 {item['invoice']}｜{where}\n"
+                  f"　要處理：{item['note'] or '（J／K 欄空白）'}\n"
+                  f"　請確認後按「儲存」，完成後關掉這個分頁＝完成（{MANUAL_TIMEOUT // 60} 分鐘內）", flush=True)
             if _wait_closed(page, label):
                 print(f"✅ {label}：已關閉分頁，視為發票異動處理完成", flush=True)
             else:
@@ -111,7 +184,7 @@ def run(area: str, cdp_url: str, selected_rows: set[int]) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="清潔異動發票異動：查原發票後停在鯨躍畫面人工處理")
+    parser = argparse.ArgumentParser(description="清潔異動發票異動：查原發票、按對應按鈕預填後停在鯨躍畫面人工儲存")
     parser.add_argument("--area", required=True)
     parser.add_argument("--cdp-url", default=DEFAULT_CDP_URL)
     parser.add_argument("--rows", required=True)
