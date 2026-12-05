@@ -8,6 +8,8 @@
 鯨躍限制：只有當期發票能異動（申報到期日前一日為止），查不到就停在搜尋畫面。
 
 2026-12 Jenny：預設停在發票異動畫面。人工處理好後關掉這個分頁＝完成；逾時未關視為未完成。
+完成後清潔異動 B 欄改「已處理發票」；發票異動不會產生新發票（號碼不變），O 欄空白就填原發票號碼（X），
+回寫系統才有發票號碼可寫。
 """
 from __future__ import annotations
 
@@ -44,6 +46,15 @@ def row_info(values: list[list], sheet_row: int) -> dict:
     row = values[sheet_row - 1] if 0 < sheet_row <= len(values) else []
     return {"sheet_row": sheet_row, "order_no": _cell(row, 6), "customer": _cell(row, 7),
             "note": " ".join(x for x in (_cell(row, 9), _cell(row, 10)) if x), "invoice": _cell(row, 23).upper()}
+
+
+def done_updates(values: list[list], sheet_row: int, invoice_no: str) -> list[dict]:
+    """發票異動完成 → B＝已處理發票；O 空白時填原發票號碼（發票異動不換號碼）。"""
+    row = values[sheet_row - 1] if 0 < sheet_row <= len(values) else []
+    updates = [{"range": f"B{sheet_row}", "values": [["已處理發票"]]}]
+    if not _cell(row, 14):
+        updates.append({"range": f"O{sheet_row}", "values": [[invoice_no]]})
+    return updates
 
 
 def amount_fields(total: int) -> dict[str, str]:
@@ -147,7 +158,8 @@ def _wait_closed(page: Page, label: str) -> bool:
 
 
 def run(area: str, cdp_url: str, selected_rows: set[int]) -> int:
-    values = get_worksheet(area).get_all_values()
+    worksheet = get_worksheet(area)
+    values = worksheet.get_all_values()
     items = [row_info(values, n) for n in sorted(selected_rows)]
     bad = [i for i in items if not INVOICE_RE.fullmatch(i["invoice"])]
     if bad:
@@ -176,7 +188,10 @@ def run(area: str, cdp_url: str, selected_rows: set[int]) -> int:
                   f"　要處理：{item['note'] or '（J／K 欄空白）'}\n"
                   f"　請確認後按「儲存」，完成後關掉這個分頁＝完成（{MANUAL_TIMEOUT // 60} 分鐘內）", flush=True)
             if _wait_closed(page, label):
-                print(f"✅ {label}：已關閉分頁，視為發票異動處理完成", flush=True)
+                current = worksheet.get_all_values()  # 等候期間可能有人改過，回寫前重讀
+                worksheet.batch_update(done_updates(current, item["sheet_row"], item["invoice"]),
+                                       value_input_option="USER_ENTERED")
+                print(f"✅ {label}：已關閉分頁，視為發票異動處理完成；B 欄改「已處理發票」", flush=True)
             else:
                 failed = True
                 break
