@@ -1,0 +1,58 @@
+每月財務排程：monthly_checklist｜執行日 2026-12-05
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+Google API 暫時失敗，準備重試（1/6）：<HttpError 429 when requesting https://sheets.googleapis.com/v4/spreadsheets/1kuXaj2IpAWMPA7gvsj3aK-kCX3EqFv5uImtVvHlAIxo/values/%27%E5%AF%8C%E9%82%A6%E6%9B%B4%E6%96%B0%27%21A%3AZ?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING&alt=json returned "Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.". Details: "[{'@type': 'type.googleapis.com/google.rpc.ErrorInfo', 'reason': 'RATE_LIMIT_EXCEEDED', 'domain': 'googleapis.com', 'metadata': {'quota_limit': 'ReadRequestsPerMinutePerUser', 'quota_unit': '1/min/{project}/{user}', 'consumer': 'projects/1042663213860', 'quota_location': 'global', 'quota_limit_value': '60', 'quota_metric': 'sheets.googleapis.com/read_requests', 'window_start_time': '1796461251', 'service': 'sheets.googleapis.com'}}, {'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Request a higher quota limit.', 'url': 'https://cloud.google.com/docs/quotas/help/request_increase'}]}]">
+Google API 暫時失敗，準備重試（2/6）：<HttpError 429 when requesting https://sheets.googleapis.com/v4/spreadsheets/1kuXaj2IpAWMPA7gvsj3aK-kCX3EqFv5uImtVvHlAIxo/values/%27%E5%AF%8C%E9%82%A6%E6%9B%B4%E6%96%B0%27%21A%3AZ?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING&alt=json returned "Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.". Details: "[{'@type': 'type.googleapis.com/google.rpc.ErrorInfo', 'reason': 'RATE_LIMIT_EXCEEDED', 'domain': 'googleapis.com', 'metadata': {'quota_limit': 'ReadRequestsPerMinutePerUser', 'quota_unit': '1/min/{project}/{user}', 'consumer': 'projects/1042663213860', 'quota_location': 'global', 'quota_limit_value': '60', 'quota_metric': 'sheets.googleapis.com/read_requests', 'window_start_time': '1796461251', 'service': 'sheets.googleapis.com'}}, {'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Request a higher quota limit.', 'url': 'https://cloud.google.com/docs/quotas/help/request_increase'}]}]">
+Google API 暫時失敗，準備重試（3/6）：<HttpError 429 when requesting https://sheets.googleapis.com/v4/spreadsheets/1kuXaj2IpAWMPA7gvsj3aK-kCX3EqFv5uImtVvHlAIxo/values/%27%E5%AF%8C%E9%82%A6%E6%9B%B4%E6%96%B0%27%21A%3AZ?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING&alt=json returned "Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.". Details: "[{'@type': 'type.googleapis.com/google.rpc.ErrorInfo', 'reason': 'RATE_LIMIT_EXCEEDED', 'domain': 'googleapis.com', 'metadata': {'quota_limit_value': '60', 'quota_limit': 'ReadRequestsPerMinutePerUser', 'quota_unit': '1/min/{project}/{user}', 'service': 'sheets.googleapis.com', 'consumer': 'projects/1042663213860', 'quota_metric': 'sheets.googleapis.com/read_requests', 'window_start_time': '1796461251', 'quota_location': 'global'}}, {'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Request a higher quota limit.', 'url': 'https://cloud.google.com/docs/quotas/help/request_increase'}]}]">
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+Google API 暫時失敗，準備重試（1/6）：<HttpError 429 when requesting https://sheets.googleapis.com/v4/spreadsheets/1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8?fields=sheets%28properties%28sheetId%2Ctitle%29%29&alt=json returned "Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.". Details: "[{'@type': 'type.googleapis.com/google.rpc.ErrorInfo', 'reason': 'RATE_LIMIT_EXCEEDED', 'domain': 'googleapis.com', 'metadata': {'window_start_time': '1796461371', 'service': 'sheets.googleapis.com', 'quota_limit': 'ReadRequestsPerMinutePerUser', 'quota_unit': '1/min/{project}/{user}', 'consumer': 'projects/1042663213860', 'quota_metric': 'sheets.googleapis.com/read_requests', 'quota_location': 'global', 'quota_limit_value': '60'}}, {'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Request a higher quota limit.', 'url': 'https://cloud.google.com/docs/quotas/help/request_increase'}]}]">
+Google API 暫時失敗，準備重試（2/6）：<HttpError 429 when requesting https://sheets.googleapis.com/v4/spreadsheets/1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8?fields=sheets%28properties%28sheetId%2Ctitle%29%29&alt=json returned "Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.". Details: "[{'@type': 'type.googleapis.com/google.rpc.ErrorInfo', 'reason': 'RATE_LIMIT_EXCEEDED', 'domain': 'googleapis.com', 'metadata': {'window_start_time': '1796461371', 'service': 'sheets.googleapis.com', 'quota_limit': 'ReadRequestsPerMinutePerUser', 'quota_unit': '1/min/{project}/{user}', 'consumer': 'projects/1042663213860', 'quota_metric': 'sheets.googleapis.com/read_requests', 'quota_location': 'global', 'quota_limit_value': '60'}}, {'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Request a higher quota limit.', 'url': 'https://cloud.google.com/docs/quotas/help/request_increase'}]}]">
+Google API 暫時失敗，準備重試（3/6）：<HttpError 429 when requesting https://sheets.googleapis.com/v4/spreadsheets/1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8?fields=sheets%28properties%28sheetId%2Ctitle%29%29&alt=json returned "Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.". Details: "[{'@type': 'type.googleapis.com/google.rpc.ErrorInfo', 'reason': 'RATE_LIMIT_EXCEEDED', 'domain': 'googleapis.com', 'metadata': {'quota_limit_value': '60', 'quota_metric': 'sheets.googleapis.com/read_requests', 'window_start_time': '1796461371', 'consumer': 'projects/1042663213860', 'service': 'sheets.googleapis.com', 'quota_limit': 'ReadRequestsPerMinutePerUser', 'quota_unit': '1/min/{project}/{user}', 'quota_location': 'global'}}, {'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Request a higher quota limit.', 'url': 'https://cloud.google.com/docs/quotas/help/request_increase'}]}]">
+Google API 暫時失敗，準備重試（4/6）：<HttpError 429 when requesting https://sheets.googleapis.com/v4/spreadsheets/1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8?fields=sheets%28properties%28sheetId%2Ctitle%29%29&alt=json returned "Quota exceeded for quota metric 'Read requests' and limit 'Read requests per minute per user' of service 'sheets.googleapis.com' for consumer 'project_number:1042663213860'.". Details: "[{'@type': 'type.googleapis.com/google.rpc.ErrorInfo', 'reason': 'RATE_LIMIT_EXCEEDED', 'domain': 'googleapis.com', 'metadata': {'quota_location': 'global', 'quota_unit': '1/min/{project}/{user}', 'window_start_time': '1796461371', 'service': 'sheets.googleapis.com', 'quota_limit': 'ReadRequestsPerMinutePerUser', 'consumer': 'projects/1042663213860', 'quota_limit_value': '60', 'quota_metric': 'sheets.googleapis.com/read_requests'}}, {'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Request a higher quota limit.', 'url': 'https://cloud.google.com/docs/quotas/help/request_increase'}]}]">
+✅ 完成｜月初｜儲值金結算｜12/01｜完成
+✅ 完成｜月初｜儲值金預收｜12/01｜完成
+✅ 完成｜月初｜儲值金彙整（完整流程）｜12/01｜完成
+✅ 完成｜月初｜已退款（每月限執行一次，除非手動執行）｜12/01｜完成
+✅ 完成｜月初｜預收（每月限執行一次，除非手動執行）｜12/01｜完成
+✅ 完成｜月初｜鯨躍發票（每月各區鯨躍發票下載）｜12/01｜完成
+✅ 完成｜月初｜雙月中獎發票（09-10）｜12/01｜完成
+✅ 完成｜月初｜發票紙本及中獎發票更新作業｜12/01｜完成
+✅ 完成｜月初｜統編發票PDF（目前僅台中）｜12/01｜完成
+✅ 完成｜月初｜藍新收／退款｜12/01｜完成
+✅ 完成｜月初｜藍新發票｜12/01｜完成
+✅ 完成｜月初｜藍新帳務｜12/01｜完成
+✅ 完成｜月初｜⑥–⑩ 金流對帳彙總＋檢核｜12/01｜完成
+❌ 未完成｜月初｜搬入營收總表＋財報｜12/01｜未完成：高雄❌
+✅ 完成｜月初｜富邦明細｜12/01｜桃園／新竹／高雄由各區財務更新，只顯示、不提醒
+✅ 完成｜月初｜元大明細｜12/01｜桃園／新竹／高雄由各區財務更新，只顯示、不提醒
+✅ 完成｜月初｜現金缺口｜12/01｜完成
+✅ 完成｜月初｜固定費用（辦公室租金）｜12/01｜完成
+❌ 未完成｜【財報】工具包押金（彙整＋打勾＋比對＋Y／B1）｜12/01｜台北 第32列 Y 76000.0 ≠ B1 80000.0
+✅ 完成｜【財報】年度review（公式到 2026.11預估＋隱藏欄位）｜12/01｜預估公式已調整到期別
+✅ 完成｜台北固定費用（台灣連線）｜12/01｜已新增到請款記錄
+⏳ 未到期｜台北固定費用（眾點／震旦行／Amazon）｜12/10｜還沒新增：2026.11-眾點
+⏳ 未到期｜各區固定費用匯款（台中／桃園／新竹／高雄／學院）｜12/10｜待處理：台中 22,007、桃園 103,514、新竹 13,008、高雄 80,000、學院 95,822
+— 本月不用｜台中固定費用請款（租金當月＋隔月、電費）｜12/10｜雙月沒有
+⏳ 未到期｜現金缺口各項數字（行銷／營業稅／藍新／銀行餘額）＋review 區塊｜12/10｜富邦餘額：高雄；行銷費用(廣告)：高雄；總營收：高雄；營業稅：高雄；藍新發票金額：高雄
+— 本月不用｜會計事務所費用確認｜12/10｜雙月沒有
+⏳ 未到期｜鯨躍字軌下載＋匯入＋配號（下一期）｜12/18｜116 01-02 未完成：台北、台中、桃園、新竹
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+盤點結果已寫入主控表「月度盤點」分頁（資料月份 202611）：27 個項目更新狀態
+[config] spreadsheet_id='1nNAXy6rvBnGR8ACnqKKzKNA4-UwZtZp47i806EPmR_8'
+已建立提醒：2 項
