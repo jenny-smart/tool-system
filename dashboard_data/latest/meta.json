@@ -1,8 +1,8 @@
 {
-  "updated_at": "2026-12-04 19:22:27",
+  "updated_at": "2026-12-05 09:00:05",
   "df4_rows": 6,
-  "daily_rows": 788,
-  "next_month_daily_rows": 788,
+  "daily_rows": 789,
+  "next_month_daily_rows": 789,
   "month_end_rows": 0,
   "order_date_rows": 6,
   "month_performance_rows": 6,
@@ -10,10 +10,8 @@
   "net_performance_rows": 6,
   "report_start_month": "2026/12",
   "report_end_month": "2027/01",
-  "order_start_date": "2026-12-04",
-  "order_end_date": "2026-12-04",
+  "order_start_date": "2026-12-05",
+  "order_end_date": "2026-12-05",
   "error": null,
-  "trigger": "dashboard",
-  "order_date_updated_at": "2026-12-04 19:22:27",
-  "order_date_error": null
+  "trigger": "dashboard"
 }
