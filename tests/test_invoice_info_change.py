@@ -27,3 +27,10 @@ def test_done_updates_marks_processed_and_fills_o():
         {"range": "B2", "values": [["已處理發票"]]}, {"range": "O2", "values": [["HR60355446"]]}]
     filled = [["header"], [""] * 14 + ["CD12345678"]]
     assert change.done_updates(filled, 2, "HR60355446") == [{"range": "B2", "values": [["已處理發票"]]}]
+
+
+def test_changed_ok_compares_saved_values():
+    """2026-12 Jenny：自動儲存後重查核對：清空要是空白、金額比數字、文字要相同。"""
+    assert change.changed_ok("", "") and not change.changed_ok("", "台北市大安區")
+    assert change.changed_ok("9000", "9,000") and not change.changed_ok("9000", "4,800")
+    assert change.changed_ok("微晶生物科技股份有限公司", " 微晶生物科技股份有限公司 ")
