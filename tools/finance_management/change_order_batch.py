@@ -132,7 +132,7 @@ ACTIONS = {
     "stored_value": ("異動儲值金", "lemon.stored_value_adjustment"),
     "triplicate": ("二聯改三聯", "cetustek.triplicate"),
     "correction": ("修正發票金額", "cetustek.triplicate"),  # 同二聯改三聯 runner（原票全額折讓→開新票）
-    "invoice_info": ("發票資料變更", "cetustek.invoice_info"),  # 查原發票後停在鯨躍畫面人工改
+    "invoice_info": ("發票異動", "cetustek.invoice_info"),  # 查原發票後停在鯨躍發票異動畫面人工處理
     "sync": ("回寫系統", ""),
 }
 # 每區依序執行：鯨躍（折讓單＋發票＋二聯改三聯）→ 儲值金 → 退款（藍新信用卡、富邦 ATM），最後回寫系統
@@ -145,7 +145,6 @@ CETUSTEK_ACTIONS = ("allowance", "invoice", "triplicate", "correction", "invoice
 REISSUE_ACTIONS = ("triplicate", "correction")  # 原票處理＋開新票，每列各一個計畫
 CETUSTEK_LOGOUT = "cetustek_logout"
 TRIPLICATE_DETAILS = ("異動發票", "二聯轉三聯", "二聯改三聯")
-ADDRESS_ONLY_RE = re.compile(r"地址\s*(?:要|需|請)?\s*(?:刪除|移除)|(?:刪除|移除)\s*(?:發票)?\s*地址")
 BATCH_ACTION = "change_order.batch_run"
 
 COL = {name: index for index, name in enumerate(
@@ -438,22 +437,11 @@ def _plan_row(region: str, row_no: int, row: list) -> Optional[dict[str, Any]]:
                 item["actions"].append("invoice")
             return item
         from tools.invoice_center.merged import MERGED_INVOICE_DETAILS
-        from tools.invoice_center.triplicate import (correction_blocker, correction_candidate, is_correction,
-                                                     wants_triplicate)
+        from tools.invoice_center.triplicate import wants_triplicate
 
-        if is_correction(row):
-            # 2026-11 Jenny：修正發票金額＝原票全額折讓 → 以原發票設定開修正金額的新發票（同二聯改三聯流程）
-            source = correction_candidate(row, row_no)
-            item["amount"] = (source or {}).get("new_total", "")
-            reason = correction_blocker(source)
-            if reason:
-                item["missing"].append(reason)
-            else:
-                item["actions"].append("correction")
-                item["progress"].append(f"原發票 {source['old_invoice']} 全額折讓 ${source['old_total']} → 新發票 ${source['new_total']}")
-            return item
         orders = row_orders(row)
-        is_triplicate = item["detail"] in TRIPLICATE_DETAILS and wants_triplicate(item["detail"], _cell(row, "K"))
+        wants_sanlian = wants_triplicate(item["detail"], _cell(row, "K"))
+        is_triplicate = item["detail"] in TRIPLICATE_DETAILS and wants_sanlian
         if item["detail"] in MERGED_INVOICE_DETAILS or (len(orders) >= 2 and not is_triplicate):
             # 2026-11 Jenny：合併開立發票——以第一張訂單的發票資料開一張（品項＝各訂單合計），回寫時每張訂單都寫發票號碼
             if len(orders) < 2:
@@ -463,24 +451,26 @@ def _plan_row(region: str, row_no: int, row: list) -> Optional[dict[str, Any]]:
                 item["actions"].append("invoice")
                 _mark_merged(item, orders)
             return item
-        if item["detail"] in TRIPLICATE_DETAILS and not is_triplicate and ADDRESS_ONLY_RE.search(
-                f"{_cell(row, 'C')} {_cell(row, 'K')}"):
-            # 2026-12 Jenny：只刪除發票地址（沒有三聯）→ 登入鯨躍查原發票，停在畫面人工「變更發票資料」
-            if not INVOICE_NO_RE.fullmatch(_cell(row, "X").upper()):
-                item["missing"].append("缺原發票號碼（X），無法到鯨躍變更發票資料")
-            else:
-                item["actions"].append("invoice_info")
-                item["progress"].append(f"鯨躍查原發票 {_cell(row, 'X').upper()} 後停住，人工按「變更發票資料」刪除地址")
-            return item
-        if item["detail"] in TRIPLICATE_DETAILS:
-            # 2026-11 Jenny：二聯改三聯直接執行（作廢或全額折讓原票 → 開新三聯發票），不再到【鯨躍發票】逐筆處理
+        if is_triplicate:
+            # 2026-11 Jenny：二聯改三聯直接執行（全額折讓原票 → 開新三聯發票）
             reason = triplicate_blocker(row, row_no)
             if reason:
                 item["missing"].append(reason)
             else:
                 item["actions"].append("triplicate")
             return item
-        item["manual"].append(f"「{item['detail'] or '空白'}」沒有對應的自動處理方式，請確認 C 欄細項")
+        if wants_sanlian:
+            item["manual"].append(f"K 欄提到三聯，但 C 欄細項「{item['detail'] or '空白'}」不是異動發票／二聯改三聯，請確認")
+            return item
+        # 2026-12 Jenny：改發票（資料、地址、統編、金額…）只要和三聯無關，一律登入鯨躍查原發票，
+        # 停在發票異動畫面人工處理（修正發票金額也不再自動折讓重開）
+        old_invoice = _cell(row, "X").upper()
+        if not INVOICE_NO_RE.fullmatch(old_invoice):
+            item["missing"].append("缺原發票號碼（X），無法到鯨躍發票異動")
+        else:
+            item["actions"].append("invoice_info")
+            todo = _cell(row, "J") or _cell(row, "K") or item["detail"]
+            item["progress"].append(f"鯨躍查原發票 {old_invoice} 後停在發票異動畫面，人工處理：{todo}")
         return item
 
     item["manual"].append(f"狀態「{status}」需人工處理")

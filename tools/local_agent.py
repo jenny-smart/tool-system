@@ -309,13 +309,13 @@ def build_cetustek_allowance(params: dict[str, Any]) -> list[str]:
 
 
 def build_cetustek_invoice_info(params: dict[str, Any]) -> list[str]:
-    """清潔異動發票資料變更（例：刪除發票地址）：查原發票後停在鯨躍畫面人工處理。"""
+    """清潔異動發票異動（和三聯無關的改發票）：查原發票後停在鯨躍畫面人工處理。"""
     area, cdp_url = _common_invoice_args(params)
     selected_rows = params.get("selected_rows") or []
     if not area or area == "全區":
-        raise ValueError("發票資料變更請選擇單一區域")
+        raise ValueError("發票異動請選擇單一區域")
     if not selected_rows:
-        raise ValueError("請先勾選要變更發票資料的列")
+        raise ValueError("請先勾選要處理發票異動的列")
     return [sys.executable, "-m", "tools.invoice_center.invoice_info_change", "--area", area,
             "--cdp-url", cdp_url, "--rows", ",".join(str(int(row)) for row in selected_rows)]
 
@@ -977,7 +977,7 @@ ACTION_LABELS = {
     "cetustek.prize_update": "【鯨躍發票】中獎發票更新",
     "cetustek.paper_update": "【鯨躍發票】紙本發票更新",
     "cetustek.allowance": "【鯨躍發票】開立折讓單",
-    "cetustek.invoice_info": "【鯨躍發票】發票資料變更",
+    "cetustek.invoice_info": "【鯨躍發票】發票異動（停在畫面人工處理）",
     "cetustek.paper_invoice_pdf": "【鯨躍發票】紙本發票PDF建檔",
     "cetustek.serial_import": "【鯨躍發票】電子發票字軌號碼匯入",
     "cetustek.serial_section_query": "【鯨躍發票】電子發票字軌號碼配號",
