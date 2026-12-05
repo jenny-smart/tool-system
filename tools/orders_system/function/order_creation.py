@@ -1596,7 +1596,7 @@ def render_topup_diff(backend_email, backend_password, env):
     step("4", "選填設定")
     opt1, opt2 = st.columns(2)
     with opt1:
-        sv_address = st.text_input("指定服務地址（留空則用會員第一個地址）", key="sv_auto_address")
+        sv_address = st.text_input("指定服務地址（會員有多個地址時必填）", key="sv_auto_address")
     with opt2:
         sv_region = st.selectbox("適用地區", [""] + list(COUPON_COMPANY_ID_MAP.keys()), format_func=lambda x: x or "依地址自動判斷", key="sv_auto_region")
     st.caption("第一段儲值金清零單固定全部換成檸檬人；不足時系統會自動補檸檬人班表。")

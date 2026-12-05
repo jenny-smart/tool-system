@@ -1852,7 +1852,10 @@ def process_one_group(session, rows_with_idx, token, gcal_service, region, backe
     member = member_payload.get("member", {})
     stored_value = int(float(member_payload.get("storedValue", 0) or 0))
 
-    target_address = str(row0["地址"]).strip().split(",")[0]
+    target_address = str(row0["地址"]).strip()
+    # 不能自行改地址：地址欄有逗號時不再只取第一段送單，直接停下來請人確認。
+    if re.search(r"[,，]", target_address):
+        raise Exception(f"地址欄有逗號「{target_address}」，系統不會自行截斷或挑選地址，請改成單一完整地址後再成單")
     # 批次維持既有地址下拉選單流程：使用匹配到的 addressId 與保存欄位。
     # 代客保留列用檸檬保留帳號建單，帳號裡沒有客人地址時改用後台「查詢地區」取得服務區域。
     from shared import proxy_reserve
