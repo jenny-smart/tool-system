@@ -102,12 +102,19 @@ def _visible_input_in_row(page: Page, label: str):
 
 
 def _click_text(page: Page, label: str) -> bool:
-    controls = page.locator("a, button, input[type='button'], input[type='submit']").filter(has_text=label)
-    for index in range(controls.count()):
-        control = controls.nth(index)
-        if control.is_visible():
-            control.click()
-            return True
+    """點看得到的按鈕／連結；鯨躍按鈕不一定是 <a>/<button>（可能是帶 onclick 的 span/div），
+    最後改用文字找最小的元素點（點到內層文字也會觸發外層 onclick）。"""
+    for controls in (page.get_by_role("button", name=label), page.get_by_role("link", name=label),
+                     page.locator("a, button, input[type='button'], input[type='submit'], [onclick]").filter(has_text=label),
+                     page.get_by_text(label)):
+        for index in range(controls.count()):
+            control = controls.nth(index)
+            try:
+                if control.is_visible():
+                    control.click()
+                    return True
+            except Exception:
+                continue
     return False
 
 
@@ -119,9 +126,14 @@ def _search(page: Page, invoice_no: str) -> bool:
     field.fill(invoice_no)
     if not _click_text(page, "搜尋"):
         field.press("Enter")
+    # 查到＝結果表格出現一格內容剛好是這張發票號碼且看得到（不要用「發票資料」字樣判斷：
+    # 頁面上第一個「發票資料」可能是隱藏元素，會一直等不到而誤判查不到）
     try:
-        page.get_by_text("發票資料", exact=False).first.wait_for(state="visible", timeout=15_000)
-        return invoice_no in page.locator("body").inner_text()
+        page.wait_for_function(
+            """inv => Array.from(document.querySelectorAll('td')).some(
+                   td => td.innerText.trim() === inv && td.offsetParent !== null)""",
+            arg=invoice_no, timeout=15_000)
+        return True
     except Exception:
         return False
 
