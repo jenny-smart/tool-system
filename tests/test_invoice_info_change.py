@@ -18,3 +18,12 @@ def test_plan_change_picks_button():
     assert amount == {"button": change.BUTTON_AMOUNT, "fill": change.amount_fields(9000)}
     assert change.plan_change("改金額") == {"button": change.BUTTON_AMOUNT, "fill": {}}
     assert change.plan_change("其他") == {"button": "", "fill": {}}
+
+
+def test_done_updates_marks_processed_and_fills_o():
+    """2026-12 Jenny：發票異動完成 → B＝已處理發票；O 空白填原發票號碼，已有值不覆蓋。"""
+    blank = [["header"], [""] * 24]
+    assert change.done_updates(blank, 2, "HR60355446") == [
+        {"range": "B2", "values": [["已處理發票"]]}, {"range": "O2", "values": [["HR60355446"]]}]
+    filled = [["header"], [""] * 14 + ["CD12345678"]]
+    assert change.done_updates(filled, 2, "HR60355446") == [{"range": "B2", "values": [["已處理發票"]]}]
